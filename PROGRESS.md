@@ -59,7 +59,7 @@ withdrawals, no invented OCR text), but this branch does not contain their commi
 
 ### Next steps (in order)
 
-1. Check the GitHub Actions run on this branch is green; fix anything it finds.
+1. Keep CI green (all 5 jobs passed on commit 18543be, including the Docker Compose end-to-end job).
 2. Test real Clerk sign-in with test keys.
 3. Compare the bill amount with the withdrawal amount (needs a decision: refuse if the
    bill is smaller?).
