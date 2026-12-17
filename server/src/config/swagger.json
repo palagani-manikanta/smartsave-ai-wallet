@@ -1,256 +1,708 @@
 {
-  "openapi": "3.0.0",
+  "openapi": "3.0.3",
   "info": {
-    "title": "SmartSave AI Wallet REST API",
-    "version": "1.0.0",
-    "description": "Production-ready backend API service for SmartSave AI Wallet, orchestrating OCR extraction, Gemini AI validation, and Wallet transactions."
+    "title": "SmartSave API",
+    "version": "1.1.0",
+    "description": "All /api/v1 routes need 'Authorization: Bearer <token>'. The token is a Clerk session token, or the word 'demo' when the server runs with DEMO_MODE=true."
   },
   "servers": [
     {
-      "url": "http://localhost:5000",
-      "description": "Local Development Server"
+      "url": "http://localhost:5000"
     }
   ],
   "components": {
     "securitySchemes": {
-      "BearerAuth": {
+      "bearer": {
         "type": "http",
-        "scheme": "bearer",
-        "bearerFormat": "JWT"
+        "scheme": "bearer"
       }
     }
   },
   "security": [
     {
-      "BearerAuth": []
+      "bearer": []
     }
   ],
   "paths": {
     "/health": {
       "get": {
-        "summary": "Check API and Microservice Health Status",
+        "summary": "Health of the API, database and Python services",
+        "tags": [
+          "System"
+        ],
+        "security": [],
         "responses": {
           "200": {
-            "description": "Subsystem checks completed successfully"
+            "description": "status UP or DEGRADED"
           }
         }
       }
     },
-    "/api/v1/auth/register": {
+    "/api/v1/users/sync": {
       "post": {
-        "summary": "Register a new user",
-        "security": [],
+        "summary": "Create or update the signed-in user and their accounts",
+        "tags": [
+          "Users"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        },
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
+                "required": [
+                  "email"
+                ],
                 "properties": {
-                  "email": { "type": "string" },
-                  "password": { "type": "string" },
-                  "name": { "type": "string" }
-                },
-                "required": ["email", "password"]
+                  "firstName": {
+                    "type": "string"
+                  },
+                  "lastName": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  },
+                  "avatarUrl": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                }
               }
             }
           }
-        },
-        "responses": {
-          "201": { "description": "User created successfully" }
         }
       }
     },
-    "/api/v1/auth/login": {
-      "post": {
-        "summary": "Log in and obtain a JWT token",
-        "security": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "email": { "type": "string" },
-                  "password": { "type": "string" }
-                },
-                "required": ["email", "password"]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": { "description": "Authentication successful" }
-        }
-      }
-    },
-    "/api/v1/wallet/balance": {
+    "/api/v1/users/profile": {
       "get": {
-        "summary": "Retrieve Main Wallet card balance details",
+        "summary": "Profile with wallet, savings, strict savings and settings",
+        "tags": [
+          "Users"
+        ],
         "responses": {
-          "200": { "description": "Wallet details payload" }
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        }
+      }
+    },
+    "/api/v1/users/settings": {
+      "put": {
+        "summary": "Update settings",
+        "tags": [
+          "Users"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "theme": {
+                    "type": "string",
+                    "enum": [
+                      "dark",
+                      "light",
+                      "system"
+                    ]
+                  },
+                  "biometricsEnabled": {
+                    "type": "boolean"
+                  },
+                  "notificationsEnabled": {
+                    "type": "boolean"
+                  },
+                  "strictModeEnabled": {
+                    "type": "boolean"
+                  },
+                  "withdrawalThreshold": {
+                    "type": "number"
+                  },
+                  "endDate": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/wallet": {
+      "get": {
+        "summary": "Main wallet",
+        "tags": [
+          "Wallet"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
         }
       }
     },
     "/api/v1/wallet/deposit": {
       "post": {
-        "summary": "Fund the Main Wallet externally via credit card",
+        "summary": "Add money to the main wallet (simulated top-up)",
+        "tags": [
+          "Wallet"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        },
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
+                "required": [
+                  "amount"
+                ],
                 "properties": {
-                  "amount": { "type": "number" }
-                },
-                "required": ["amount"]
+                  "amount": {
+                    "type": "number",
+                    "example": 100,
+                    "description": "> 0, at most 2 decimals"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                }
               }
             }
           }
-        },
-        "responses": {
-          "200": { "description": "Deposit successful" }
         }
       }
     },
     "/api/v1/wallet/withdraw": {
       "post": {
-        "summary": "Pay or send money out from Main Wallet externally",
+        "summary": "Send money out of the main wallet (simulated payment)",
+        "tags": [
+          "Wallet"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        },
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
+                "required": [
+                  "amount"
+                ],
                 "properties": {
-                  "amount": { "type": "number" }
-                },
-                "required": ["amount"]
+                  "amount": {
+                    "type": "number",
+                    "example": 100,
+                    "description": "> 0, at most 2 decimals"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                }
               }
             }
           }
-        },
+        }
+      }
+    },
+    "/api/v1/savings": {
+      "get": {
+        "summary": "Normal savings account",
+        "tags": [
+          "Savings"
+        ],
         "responses": {
-          "200": { "description": "Withdrawal successful" }
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
         }
       }
     },
     "/api/v1/savings/deposit": {
       "post": {
-        "summary": "Fund Flexible Normal Savings from Main Wallet",
+        "summary": "Main wallet to normal savings",
+        "tags": [
+          "Savings"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        },
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
+                "required": [
+                  "amount"
+                ],
                 "properties": {
-                  "amount": { "type": "number" }
-                },
-                "required": ["amount"]
+                  "amount": {
+                    "type": "number",
+                    "example": 100,
+                    "description": "> 0, at most 2 decimals"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                }
               }
             }
           }
-        },
-        "responses": {
-          "200": { "description": "Flexible Savings funded successfully" }
         }
       }
     },
     "/api/v1/savings/withdraw": {
       "post": {
-        "summary": "Withdraw Flexible Savings to Main Wallet",
+        "summary": "Normal savings to main wallet",
+        "tags": [
+          "Savings"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        },
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
+                "required": [
+                  "amount"
+                ],
                 "properties": {
-                  "amount": { "type": "number" }
-                },
-                "required": ["amount"]
+                  "amount": {
+                    "type": "number",
+                    "example": 100,
+                    "description": "> 0, at most 2 decimals"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                }
               }
             }
           }
-        },
+        }
+      }
+    },
+    "/api/v1/strict-savings": {
+      "get": {
+        "summary": "Strict savings account",
+        "tags": [
+          "Strict savings"
+        ],
         "responses": {
-          "200": { "description": "Flexible Savings withdrawn successfully" }
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        }
+      }
+    },
+    "/api/v1/strict-savings/deposit": {
+      "post": {
+        "summary": "Main wallet to strict savings",
+        "tags": [
+          "Strict savings"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "amount"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": "number",
+                    "example": 100,
+                    "description": "> 0, at most 2 decimals"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
     "/api/v1/strict-savings/withdraw": {
       "post": {
-        "summary": "Initiate a Strict Savings Protected Vault withdrawal",
+        "summary": "Start a strict withdrawal. Returns requestId; a document is always required.",
+        "tags": [
+          "Strict savings"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        },
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
+                "required": [
+                  "amount"
+                ],
                 "properties": {
-                  "amount": { "type": "number" }
-                },
-                "required": ["amount"]
+                  "amount": {
+                    "type": "number",
+                    "example": 100,
+                    "description": "> 0, at most 2 decimals"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                }
               }
             }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Returns status AUTO_APPROVED (direct transfer) or PENDING_VERIFICATION (upload required)"
           }
         }
       }
     },
     "/api/v1/strict-savings/upload": {
       "post": {
-        "summary": "Upload invoice/receipt proof document for AI verification pipeline",
+        "summary": "Upload a bill for a pending request. The server reads it (OCR), classifies it (AI) and approves or rejects. 409 if the request is expired or already used; 503 if a service is down (no money moves).",
+        "tags": [
+          "Strict savings"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        },
         "requestBody": {
           "required": true,
           "content": {
             "multipart/form-data": {
               "schema": {
                 "type": "object",
+                "required": [
+                  "requestId",
+                  "document"
+                ],
                 "properties": {
-                  "requestId": { "type": "string" },
-                  "document": { "type": "string", "format": "binary" }
-                },
-                "required": ["requestId", "document"]
+                  "requestId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "document": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "PDF, PNG, JPG or TXT, max 10 MB"
+                  }
+                }
               }
             }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Returns full OCR and AI verification result details"
           }
         }
       }
     },
     "/api/v1/strict-savings/decide": {
       "post": {
-        "summary": "Simulate and log manual/system approvals override",
+        "summary": "Cancel a pending request. Only status REJECTED is accepted; approval never comes from the client.",
+        "tags": [
+          "Strict savings"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        },
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
+                "required": [
+                  "requestId",
+                  "status"
+                ],
                 "properties": {
-                  "requestId": { "type": "string" },
-                  "status": { "type": "string", "enum": ["APPROVED", "REJECTED"] },
-                  "reasoning": { "type": "string" }
-                },
-                "required": ["requestId", "status"]
+                  "requestId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "REJECTED"
+                    ]
+                  }
+                }
               }
             }
           }
-        },
+        }
+      }
+    },
+    "/api/v1/strict-savings/threshold": {
+      "post": {
+        "summary": "Set the strict savings threshold",
+        "tags": [
+          "Strict savings"
+        ],
         "responses": {
-          "200": { "description": "Decision completed and saved" }
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "amount"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/transactions": {
+      "get": {
+        "summary": "Transaction history, newest first",
+        "tags": [
+          "History"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        },
+        "parameters": [
+          {
+            "name": "walletType",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "MAIN",
+                "SAVINGS",
+                "STRICT"
+              ]
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 100,
+              "maximum": 500
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "summary": "Notifications, newest first",
+        "tags": [
+          "Notifications"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/read-all": {
+      "post": {
+        "summary": "Mark all as read",
+        "tags": [
+          "Notifications"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/clear-all": {
+      "delete": {
+        "summary": "Delete all notifications",
+        "tags": [
+          "Notifications"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
         }
       }
     }
