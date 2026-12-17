@@ -80,7 +80,7 @@ export default function SavingsSummaryPage() {
     if (ok) {
       setSuccessResult({ strictAmt, flexibleAmt });
     } else {
-      setErrorMsg("Deposit failed. Please check your connection and try again.");
+      setErrorMsg(useSmartSaveStore.getState().lastError ?? "Deposit failed. Please check your connection and try again.");
     }
     setIsLoading(false);
   };

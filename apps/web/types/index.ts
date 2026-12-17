@@ -100,8 +100,8 @@ export type VerificationRequestStatus =
   | "VERIFYING"
   | "APPROVED"
   | "REJECTED"
-  | "EXPIRED"
-  | "AUTO_APPROVED";
+  | "CANCELLED"
+  | "EXPIRED";
 
 export interface VerificationRequest {
   id: string;

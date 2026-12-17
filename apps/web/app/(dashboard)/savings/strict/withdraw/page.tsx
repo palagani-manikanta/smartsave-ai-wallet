@@ -42,11 +42,14 @@ export default function StrictWithdrawalPage() {
     }
 
     setIsLoading(true);
-    const result = await initiateStrictSavingsWithdrawal(parsedAmount);
-
-    // All withdrawals go to AI verification — redirect to upload page
-    router.push("/savings/strict/upload");
+    const ok = await initiateStrictSavingsWithdrawal(parsedAmount);
     setIsLoading(false);
+    if (!ok) {
+      setErrorMsg(useSmartSaveStore.getState().lastError ?? "Could not start the withdrawal. Please try again.");
+      return;
+    }
+    // Every strict withdrawal needs a document; continue to the upload step.
+    router.push("/savings/strict/upload");
   };
 
   return (
