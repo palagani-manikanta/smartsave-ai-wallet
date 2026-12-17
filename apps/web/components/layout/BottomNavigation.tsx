@@ -30,14 +30,13 @@ const navItems = [
     label: "Savings",
     href: "/savings",
     icon: PiggyBank,
-    match: /^\/savings/,
+    match: /^\/savings(?!\/strict)/,
   },
   {
     label: "Strict",
-    href: "/strict-savings",
+    href: "/savings/strict",
     icon: Shield,
-    match: /^\/strict-savings/,
-    badge: "AI",
+    match: /^\/savings\/strict/,
   },
   {
     label: "Settings",
@@ -92,12 +91,6 @@ export function BottomNavigation() {
                     animate={{ y: isActive ? -1 : 0 }}
                     transition={{ type: "spring", stiffness: 400, damping: 30 }}
                   >
-                    {/* AI badge */}
-                    {item.badge && (
-                      <span className="absolute -top-1 -right-3 text-2xs font-bold leading-none px-1 py-0.5 rounded-full bg-accent-primary text-white">
-                        {item.badge}
-                      </span>
-                    )}
                     <Icon
                       size={22}
                       strokeWidth={isActive ? 2.5 : 1.8}
