@@ -1,0 +1,128 @@
+// Clients for the three Python services (wallet, OCR, AI verification).
+import { env } from "@/config/env";
+import { callService, detailOf, ServiceCallError } from "@/lib/http";
+import { ConflictError, NotFoundError, ServiceUnavailableError, ValidationError } from "@/utils/errors";
+
+export type Account = "MAIN_WALLET" | "NORMAL_SAVINGS" | "STRICT_SAVINGS" | "EXTERNAL";
+
+export interface TransferInput {
+  userId: string;
+  amount: number;
+  from: Account;
+  to: Account;
+  transactionType?: "TRANSFER" | "WITHDRAWAL" | "DEPOSIT";
+  description?: string;
+  /** Idempotency key. With a reference the call is retried safely; without one it is sent once. */
+  reference?: string;
+}
+
+export interface TransferResult {
+  success: boolean;
+  duplicate: boolean;
+  transactionId: string;
+  walletBalance: number;
+  strictSavingsBalance: number;
+  normalSavingsBalance: number;
+}
+
+export async function transfer(input: TransferInput): Promise<TransferResult> {
+  try {
+    return await callService<TransferResult>({
+      service: "wallet-service",
+      url: `${env.walletUrl}/transfer`,
+      init: {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        // Send the amount as a string so no float rounding happens on the way.
+        body: JSON.stringify({ ...input, amount: input.amount.toFixed(2) }),
+      },
+      retries: input.reference ? 2 : 0,
+    });
+  } catch (err) {
+    if (err instanceof ServiceCallError && err.status) {
+      const message = detailOf(err.body, "Transfer failed");
+      if (err.status === 404) throw new NotFoundError(message);
+      if (err.status === 409) throw new ConflictError(message);
+      if (err.status >= 400 && err.status < 500) throw new ValidationError(message);
+    }
+    throw new ServiceUnavailableError("The wallet service is not responding. No money was moved. Please try again.");
+  }
+}
+
+export interface OcrResult {
+  success: boolean;
+  rawText: string;
+  confidence: number;
+  pages: number;
+  fields: { merchant: string; date: string; amount: string };
+  error?: string;
+}
+
+export async function readDocument(file: { buffer: Buffer; originalname: string; mimetype: string }, defaultAmount: number): Promise<OcrResult> {
+  const form = new FormData();
+  form.append("file", new Blob([file.buffer], { type: file.mimetype }), file.originalname);
+  form.append("default_amount", defaultAmount.toFixed(2));
+  try {
+    return await callService<OcrResult>({
+      service: "ocr-service",
+      url: `${env.ocrUrl}/ocr`,
+      init: { method: "POST", body: form },
+      retries: 1,
+    });
+  } catch (err) {
+    if (err instanceof ServiceCallError && err.status && err.status < 500) {
+      throw new ValidationError(detailOf(err.body, "The document could not be read"));
+    }
+    throw new ServiceUnavailableError("Could not read the document right now. No money was moved. Please try again.");
+  }
+}
+
+export interface AiResult {
+  approved: boolean;
+  essential: boolean;
+  category: string;
+  confidence: number;
+  reason: string;
+  model: string;
+}
+
+export async function classifyExpense(ocr: OcrResult, defaultAmount: number): Promise<AiResult> {
+  try {
+    return await callService<AiResult>({
+      service: "ai-service",
+      url: `${env.aiUrl}/verify`,
+      init: {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          rawText: ocr.rawText,
+          merchant: ocr.fields?.merchant,
+          date: ocr.fields?.date,
+          amount: ocr.fields?.amount ?? defaultAmount.toFixed(2),
+          confidence: ocr.confidence,
+          pages: ocr.pages,
+          fields: ocr.fields,
+        }),
+      },
+      retries: 1,
+      // Gemini can be slow; give the AI service a bit longer than the others.
+      timeoutMs: env.serviceTimeoutMs * 3,
+    });
+  } catch {
+    throw new ServiceUnavailableError("Could not check the document right now. No money was moved. Please try again.");
+  }
+}
+
+async function ping(url: string): Promise<"UP" | "DOWN"> {
+  try {
+    const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2000) });
+    return res.ok ? "UP" : "DOWN";
+  } catch {
+    return "DOWN";
+  }
+}
+
+export async function servicesHealth() {
+  const [ocrServer, aiServer, walletServer] = await Promise.all([ping(env.ocrUrl), ping(env.aiUrl), ping(env.walletUrl)]);
+  return { ocrServer, aiServer, walletServer };
+}

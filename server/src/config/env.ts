@@ -1,0 +1,39 @@
+import dotenv from "dotenv";
+
+dotenv.config();
+
+function num(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) {
+    throw new Error(`${name} must be a positive number, got "${raw}"`);
+  }
+  return n;
+}
+
+const trimSlash = (url: string) => url.replace(/\/+$/, "");
+
+export const env = {
+  nodeEnv: process.env.NODE_ENV ?? "development",
+  port: num("PORT", 5000),
+  logLevel: process.env.LOG_LEVEL ?? "info",
+
+  /** Demo mode: every request with the token "demo" acts as one shared demo user. */
+  demoMode: process.env.DEMO_MODE === "true",
+  clerkSecretKey: process.env.CLERK_SECRET_KEY ?? "",
+
+  ocrUrl: trimSlash(process.env.OCR_SERVICE_URL ?? "http://localhost:5001"),
+  aiUrl: trimSlash(process.env.AI_SERVICE_URL ?? "http://localhost:5002"),
+  walletUrl: trimSlash(process.env.WALLET_SERVICE_URL ?? "http://localhost:5003"),
+  serviceTimeoutMs: num("SERVICE_TIMEOUT_MS", 15000),
+
+  corsOrigins: (process.env.CORS_ORIGIN ?? "http://localhost:3000")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean),
+  rateLimitPer15Min: num("RATE_LIMIT_PER_15_MIN", 600),
+};
+
+export const DEMO_TOKEN = "demo";
+export const DEMO_USER_ID = "demo_user";

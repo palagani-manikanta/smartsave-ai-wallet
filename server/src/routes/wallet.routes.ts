@@ -2,7 +2,7 @@ import { Router } from "express";
 import { WalletController } from "@/controllers/wallet.controller";
 import { authMiddleware } from "@/middleware/auth";
 import { validateBody } from "@/middleware/validation";
-import { depositSchema, withdrawSchema } from "@/utils/validation-schemas";
+import { amountSchema } from "@/utils/validation-schemas";
 
 const router = Router();
 
@@ -10,7 +10,7 @@ const router = Router();
 router.use(authMiddleware);
 
 router.get("/", WalletController.getWallet);
-router.post("/deposit", validateBody(depositSchema), WalletController.deposit);
-router.post("/withdraw", validateBody(withdrawSchema), WalletController.withdraw);
+router.post("/deposit", validateBody(amountSchema), WalletController.deposit);
+router.post("/withdraw", validateBody(amountSchema), WalletController.withdraw);
 
 export default router;

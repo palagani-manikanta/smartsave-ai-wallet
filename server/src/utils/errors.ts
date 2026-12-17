@@ -1,4 +1,4 @@
-// Centralized Custom Errors
+// Errors that map to an HTTP status. Anything else becomes a 500.
 
 export class AppError extends Error {
   public readonly statusCode: number;
@@ -43,5 +43,11 @@ export class ForbiddenError extends AppError {
 export class ConflictError extends AppError {
   constructor(message = "Conflict occurred") {
     super(message, 409);
+  }
+}
+
+export class ServiceUnavailableError extends AppError {
+  constructor(message = "A service is temporarily unavailable. Please try again.") {
+    super(message, 503);
   }
 }
