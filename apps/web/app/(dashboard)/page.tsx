@@ -16,11 +16,9 @@ import Link from "next/link";
 import { GlassCard, StatCard } from "@/components/shared/Cards";
 import { BalanceDisplay, Badge } from "@/components/shared/Typography";
 import { CircularProgress } from "@/components/shared/Feedback";
-import { AIInsightCard } from "@/components/shared/AIComponents";
 import { TransactionList } from "@/components/shared/Lists";
 import { useSmartSaveStore } from "@/store/use-smartsave-store";
 import { staggerContainer, fadeInUpVariants } from "@/lib/animations";
-import { mockInsights } from "@/lib/mock-data";
 import { formatCurrency } from "@/lib/format";
 
 export default function DashboardPage() {
@@ -186,17 +184,6 @@ export default function DashboardPage() {
           </div>
         </div>
       </motion.div>
-
-      {/* ── Featured AI Insight ──────────────────────────────────── */}
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center gap-1.5 px-1">
-          <Brain size={13} className="text-accent-primary-light" />
-          <p className="text-xs font-semibold text-accent-primary-light uppercase tracking-wider">
-            AI Smart Recommendation
-          </p>
-        </div>
-        <AIInsightCard insight={mockInsights[0]} />
-      </div>
 
       {/* ── Transaction List ──────────────────────────────────────── */}
       <div className="flex flex-col">

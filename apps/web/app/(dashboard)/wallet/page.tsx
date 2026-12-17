@@ -15,11 +15,9 @@ import { WalletCard } from "@/components/shared/Cards";
 import { BalanceDisplay } from "@/components/shared/Typography";
 import { ActionButton, Button } from "@/components/shared/Button";
 import { TransactionList } from "@/components/shared/Lists";
-import { AIInsightCarousel } from "@/components/shared/AIComponents";
 import { Modal } from "@/components/shared/Overlays";
 import { useSmartSaveStore } from "@/store/use-smartsave-store";
 import { staggerContainer } from "@/lib/animations";
-import { mockInsights } from "@/lib/mock-data";
 import { formatCurrency } from "@/lib/format";
 
 export default function WalletPage() {
@@ -84,7 +82,7 @@ export default function WalletPage() {
         setAmount("");
         setNote("");
       } else {
-        setErrorMsg("Transfer failed. Please try again.");
+        setErrorMsg(useSmartSaveStore.getState().lastError ?? "Transfer failed. Please try again.");
       }
     } else if (modalType === "ADD") {
       const success = await depositToMain(parsedAmount, note || "Deposit added");
@@ -93,7 +91,7 @@ export default function WalletPage() {
         setAmount("");
         setNote("");
       } else {
-        setErrorMsg("Deposit failed. Please try again.");
+        setErrorMsg(useSmartSaveStore.getState().lastError ?? "Deposit failed. Please try again.");
       }
     }
     setIsLoading(false);
@@ -159,9 +157,6 @@ export default function WalletPage() {
           </div>
         </div>
       </div>
-
-      {/* ── AI Insights ─────────────────────────────────────────── */}
-      <AIInsightCarousel insights={mockInsights.slice(0, 3)} />
 
       {/* ── Recent Transactions ──────────────────────────────────── */}
       <TransactionList
