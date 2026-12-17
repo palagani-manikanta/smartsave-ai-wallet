@@ -46,8 +46,7 @@ export function TopBar({
               <Sparkles size={14} className="text-white" strokeWidth={2.5} />
             </div>
             <div>
-              <p className="text-xs text-text-tertiary leading-none">Good day,</p>
-              <p className="text-sm font-semibold text-text-primary leading-tight">{userName} 👋</p>
+              <p className="text-sm font-semibold text-text-primary leading-tight">{userName || "SmartSave"}</p>
             </div>
           </motion.div>
         </div>

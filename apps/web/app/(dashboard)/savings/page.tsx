@@ -160,7 +160,6 @@ export default function SavingsSummaryPage() {
             className="border border-violet-500/20 bg-gradient-to-br from-violet-950/20 via-bg-surface to-bg-base relative overflow-hidden"
           >
             {/* Ambient Shimmer */}
-            <div className="absolute top-0 right-0 w-24 h-24 bg-violet-600/10 rounded-full blur-2xl" />
 
             <div className="flex justify-between items-start mb-4">
               <div className="flex items-center gap-2">
@@ -370,7 +369,7 @@ export default function SavingsSummaryPage() {
                   )}
                   {strictSavings.balance >= parsedGoal && parsedGoal > 0 && (
                     <p className="text-2xs text-success mt-1">
-                      ✓ Protected goal already met — all funds go to Flexible Savings
+                      Protected goal already met, so everything goes to flexible savings
                     </p>
                   )}
                 </motion.div>

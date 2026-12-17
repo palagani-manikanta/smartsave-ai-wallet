@@ -212,10 +212,8 @@
 
 /* ── Custom Utilities ────────────────────────────────────────── */
 .glass {
-  background: hsl(var(--glass-bg));
-  border: 1px solid hsl(var(--glass-border));
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: hsl(var(--bg-surface));
+  border: 1px solid hsl(var(--border-subtle));
 }
 
 .glass-strong {
@@ -275,12 +273,10 @@
   padding-top: max(env(safe-area-inset-top), 0px);
 }
 
-.glow-violet {
-  box-shadow: 0 0 40px rgba(139, 92, 246, 0.25), 0 0 80px rgba(139, 92, 246, 0.10);
-}
-
+/* Glow effects removed for a calmer look; classes kept so old markup still works. */
+.glow-violet,
 .glow-emerald {
-  box-shadow: 0 0 40px rgba(16, 185, 129, 0.20), 0 0 80px rgba(16, 185, 129, 0.08);
+  box-shadow: none;
 }
 
 .strict-shimmer::after {

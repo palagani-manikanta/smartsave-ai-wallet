@@ -100,7 +100,7 @@ export default function StrictSavingsDashboardPage() {
         </Link>
         <div>
           <h1 className="text-xl font-bold text-text-primary">Protected Savings</h1>
-          <p className="text-xs text-text-tertiary">Locked savings verified by Smart AI</p>
+          <p className="text-xs text-text-tertiary">Withdrawals need a bill for an essential expense</p>
         </div>
       </div>
 
@@ -115,10 +115,6 @@ export default function StrictSavingsDashboardPage() {
               <Shield size={14} className="text-white/70" strokeWidth={1.5} />
               <span className="text-xs text-white/70 font-medium">Protected Vault</span>
             </div>
-            <Badge variant="ai" size="sm">
-              <Brain size={9} />
-              AI Protected
-            </Badge>
           </div>
 
           <BalanceDisplay
@@ -166,13 +162,13 @@ export default function StrictSavingsDashboardPage() {
           <div className="bg-white/5 border border-white/10 rounded-2xl p-3">
             <div className="flex items-center gap-2 mb-1">
               <Lock size={12} className="text-white/50" />
-              <p className="text-xs text-white/50 font-medium">AI Protection Rule</p>
+              <p className="text-xs text-white/50 font-medium">Rule</p>
             </div>
             <p className="text-sm text-white/80 font-semibold leading-relaxed">
-              All withdrawals require AI document verification.
+              Every withdrawal needs a bill for an essential expense.
             </p>
             <p className="text-xs text-white/40 mt-1.5 leading-normal">
-              Upload a valid receipt, invoice, or bill. The AI will approve or reject your withdrawal request.
+              Upload a receipt, invoice or bill. The server reads it and approves or refuses the withdrawal.
             </p>
           </div>
 

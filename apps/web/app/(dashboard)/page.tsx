@@ -4,12 +4,10 @@ import React from "react";
 import { motion } from "framer-motion";
 import {
   TrendingUp,
-  Brain,
   Shield,
   ArrowUpRight,
   ArrowDownLeft,
   PiggyBank,
-  Sparkles,
   ChevronRight,
 } from "lucide-react";
 import Link from "next/link";
@@ -56,25 +54,16 @@ export default function DashboardPage() {
     >
       {/* ── Portfolio Hero Card ──────────────────────────────────── */}
       <GlassCard
-        glow="violet"
         padding="lg"
-        className="relative overflow-hidden border border-violet-500/20 bg-gradient-to-br from-violet-950/40 via-bg-surface to-bg-base"
       >
-        <div className="absolute top-0 right-0 w-32 h-32 bg-violet-600/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 left-0 w-24 h-24 bg-cyan-600/10 rounded-full blur-2xl pointer-events-none" />
 
         <div className="flex flex-col gap-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Sparkles size={14} className="text-accent-primary-light" />
               <span className="text-xs uppercase tracking-wider font-semibold text-text-secondary">
-                SmartSave Portfolio
+                All accounts
               </span>
             </div>
-            <Badge variant="ai" size="sm">
-              <Brain size={10} className="mr-0.5" />
-              AI Active
-            </Badge>
           </div>
 
           <BalanceDisplay

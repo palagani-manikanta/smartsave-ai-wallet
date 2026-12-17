@@ -44,11 +44,10 @@ export function GlassCard({
       variants={animate ? cardVariants : undefined}
       initial={animate ? "initial" : undefined}
       animate={animate ? "animate" : undefined}
-      whileHover={hover ? { scale: 1.015, y: -2 } : undefined}
-      whileTap={hover ? { scale: 0.98, y: 0 } : undefined}
+      whileTap={hover ? { scale: 0.99 } : undefined}
       onClick={onClick}
       className={cn(
-        "glass rounded-3xl",
+        "glass rounded-2xl",
         paddingMap[padding],
         glowClass,
         hover && "cursor-pointer",
