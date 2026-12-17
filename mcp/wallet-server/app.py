@@ -22,8 +22,8 @@ logger = logging.getLogger("smartsave-wallet-server")
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 if not DATABASE_URL:
-    logger.error("🛑 DATABASE_URL is not defined in environment variables!")
-    DATABASE_URL = "postgresql://postgres:8760@localhost:5432/smartsave"
+    logger.error("DATABASE_URL is not set. Copy .env.example and set it before starting the wallet service.")
+    sys.exit(1)
 
 # Strip Prisma-specific query params that psycopg2 doesn't understand
 if "?" in DATABASE_URL:
