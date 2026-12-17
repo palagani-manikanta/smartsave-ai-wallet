@@ -13,7 +13,8 @@ import google.generativeai as genai
 import uvicorn
 
 # Load environment variables
-load_dotenv()
+# Only this service's own .env (not a .env further up, which may set PORT for the API).
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
 # Setup logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
