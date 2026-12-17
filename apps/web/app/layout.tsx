@@ -47,7 +47,6 @@ export default function RootLayout({
 }>) {
   return (
     <ClerkProvider
-      publishableKey="pk_test_c29saWQtZWFyd2lnLTI5LmNsZXJrLmFjY291bnRzLmRldiQ"
       signInUrl="/sign-in"
       signUpUrl="/sign-up"
     >
