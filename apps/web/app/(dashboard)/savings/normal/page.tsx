@@ -147,7 +147,7 @@ export default function NormalSavingsPage() {
           </p>
         ) : (
           <p className="text-xs text-success font-semibold mt-3">
-            Goal achieved! Keep up the amazing work! 🎉
+            Goal reached.
           </p>
         )}
       </div>

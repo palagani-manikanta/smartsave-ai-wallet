@@ -194,7 +194,7 @@ export function TransactionList({
         <div className="flex items-center gap-2 px-4 pt-2">
           <Badge variant="success">Essential</Badge>
           <Badge variant="error">Blocked</Badge>
-          <span className="text-2xs text-text-tertiary">— AI verified</span>
+          <span className="text-2xs text-text-tertiary">document checked</span>
         </div>
       )}
     </div>
