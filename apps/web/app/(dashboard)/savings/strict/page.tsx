@@ -78,7 +78,7 @@ export default function StrictSavingsDashboardPage() {
       setIsDepositOpen(false);
       setDepositAmount("");
     } else {
-      setErrorMsg("Deposit failed. Please try again.");
+      setErrorMsg(useSmartSaveStore.getState().lastError ?? "Deposit failed. Please try again.");
     }
     setIsLoading(false);
   };

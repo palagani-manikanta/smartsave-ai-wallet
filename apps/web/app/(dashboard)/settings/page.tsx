@@ -17,7 +17,7 @@ import {
 import { Avatar, Badge } from "@/components/shared/Typography";
 import { useTheme } from "@/components/providers/ThemeProvider";
 import { useSmartSaveStore } from "@/store/use-smartsave-store";
-import { useAuth } from "@clerk/nextjs";
+import { useSignOut } from "@/lib/auth";
 import { staggerContainer, staggerItem } from "@/lib/animations";
 
 import { formatCurrency } from "@/lib/format";
@@ -95,26 +95,8 @@ function SettingItem({ icon, label, description, rightElement, onClick, href, cl
 
 export default function SettingsPage() {
   const { resolvedTheme, toggleTheme } = useTheme();
-  const { signOut } = useAuth();
-  const { user, wallet, normalSavings, strictSavings, notifications, updateSettings, resetAllData } = useSmartSaveStore();
-
-  const handleSignOut = async () => {
-    try {
-      // Clear dev bypass cookie
-      document.cookie = "dev_bypass=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-      
-      // Reset Zustand store state
-      await resetAllData();
-      
-      // Clerk signout
-      await signOut();
-      
-      // Redirect to sign-in page
-      window.location.href = "/sign-in";
-    } catch (error) {
-      console.error("Error during sign out:", error);
-    }
-  };
+  const handleSignOut = useSignOut();
+  const { user, wallet, normalSavings, strictSavings, notifications, updateSettings } = useSmartSaveStore();
   const totalBalance = wallet.balance + normalSavings.balance + strictSavings.balance;
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -129,12 +111,12 @@ export default function SettingsPage() {
   const [isEndDateLoading, setIsEndDateLoading] = useState(false);
 
   const now = new Date();
-  const currentEndDate = new Date(strictSavings.endDate || "2026-08-01T00:00:00Z");
+  const currentEndDate = new Date(strictSavings.endDate);
   const isMatured = now >= currentEndDate;
 
   const handleOpenEndDateModal = () => {
     if (isMatured) return; // Prevent editing after maturity
-    const d = new Date(strictSavings.endDate || "2026-08-01T00:00:00Z");
+    const d = new Date(strictSavings.endDate);
     const formatted = d.toISOString().split("T")[0];
     setEndDateInput(formatted);
     setEndDateError("");

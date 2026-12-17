@@ -49,7 +49,7 @@ export default function NormalSavingsPage() {
       }
       const success = await depositToNormalSavings(parsedAmount);
       if (success) { setModalType(null); setAmount(""); }
-      else setErrorMsg("Deposit failed. Please try again.");
+      else setErrorMsg(useSmartSaveStore.getState().lastError ?? "Deposit failed. Please try again.");
     } else if (modalType === "WITHDRAW") {
       if (normalSavings.balance < parsedAmount) {
         setErrorMsg("Insufficient balance in Flexible Savings.");
@@ -58,7 +58,7 @@ export default function NormalSavingsPage() {
       }
       const success = await withdrawFromNormalSavings(parsedAmount);
       if (success) { setModalType(null); setAmount(""); }
-      else setErrorMsg("Withdrawal failed. Please try again.");
+      else setErrorMsg(useSmartSaveStore.getState().lastError ?? "Withdrawal failed. Please try again.");
     }
     setIsLoading(false);
   };
