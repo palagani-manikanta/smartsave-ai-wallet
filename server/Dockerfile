@@ -24,6 +24,6 @@ COPY server/prisma ./server/prisma
 WORKDIR /app/server
 USER node
 EXPOSE 5000
-HEALTHCHECK --interval=10s --timeout=5s --retries=5 CMD wget -qO- http://localhost:5000/health > /dev/null || exit 1
+HEALTHCHECK --interval=10s --timeout=5s --retries=5 CMD wget -qO- http://127.0.0.1:5000/health > /dev/null || exit 1
 # Apply database migrations, then start the API.
 CMD ["sh", "-c", "npx prisma migrate deploy && node dist/server.js"]
