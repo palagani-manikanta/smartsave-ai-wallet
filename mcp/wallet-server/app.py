@@ -26,7 +26,8 @@ from psycopg2.extras import RealDictCursor
 from psycopg2.pool import ThreadedConnectionPool
 import uvicorn
 
-load_dotenv()
+# Only this service's own .env (not a .env further up, which may set PORT for the API).
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("smartsave-wallet-server")
