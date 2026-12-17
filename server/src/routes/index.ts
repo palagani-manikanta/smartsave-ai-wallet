@@ -2,7 +2,7 @@ import { Router } from "express";
 import userRoutes from "./user.routes";
 import walletRoutes from "./wallet.routes";
 import savingsRoutes from "./savings.routes";
-import strictSavingsRoutes from "./strict-savings.routes"; // Wait! We named it strictSavings.routes.ts? Let's check.
+import strictSavingsRoutes from "./strict-savings.routes";
 import transactionRoutes from "./transaction.routes";
 import notificationRoutes from "./notification.routes";
 

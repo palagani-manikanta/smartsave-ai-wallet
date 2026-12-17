@@ -3,24 +3,20 @@ import { StrictSavingsController } from "@/controllers/strictSavings.controller"
 import { authMiddleware } from "@/middleware/auth";
 import { uploadMiddleware } from "@/middleware/upload";
 import { validateBody } from "@/middleware/validation";
-import { depositSchema, withdrawSchema, thresholdSchema } from "@/utils/validation-schemas";
+import { amountSchema, cancelSchema, thresholdSchema } from "@/utils/validation-schemas";
 
 const router = Router();
 
-// Protect all strict savings routes
 router.use(authMiddleware);
 
 router.get("/", StrictSavingsController.getStrict);
-router.post("/deposit", validateBody(depositSchema), StrictSavingsController.deposit);
-router.post("/withdraw", validateBody(withdrawSchema), StrictSavingsController.withdraw);
-
-// Proof document upload route (Multer single file upload)
+router.post("/deposit", validateBody(amountSchema), StrictSavingsController.deposit);
+// Step 1: start a withdrawal (always needs a document)
+router.post("/withdraw", validateBody(amountSchema), StrictSavingsController.withdraw);
+// Step 2: upload the document; the server checks it and approves or rejects
 router.post("/upload", uploadMiddleware.single("document"), StrictSavingsController.uploadProof);
-
-// AI decision resolution mock route
-router.post("/decide", StrictSavingsController.decideRequest);
-
-// Update threshold config route
+// Cancel a pending withdrawal (status must be REJECTED; approval is not accepted here)
+router.post("/decide", validateBody(cancelSchema), StrictSavingsController.decideRequest);
 router.post("/threshold", validateBody(thresholdSchema), StrictSavingsController.updateThreshold);
 
 export default router;

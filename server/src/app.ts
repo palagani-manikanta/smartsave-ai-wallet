@@ -1,136 +1,73 @@
 import express, { Express, Request, Response, NextFunction } from "express";
 import cors from "cors";
-import path from "path";
-import dotenv from "dotenv";
 import helmet from "helmet";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 import swaggerUi from "swagger-ui-express";
 import swaggerDocument from "./config/swagger.json";
 
-// Load environment variables
-dotenv.config();
-
+import { env } from "@/config/env";
 import routes from "@/routes";
 import { errorMiddleware } from "@/middleware/error";
 import { prisma } from "@/prisma/client";
 import { logger } from "@/config/logger";
+import { servicesHealth } from "@/lib/services";
+import { NotFoundError } from "@/utils/errors";
 
 const app: Express = express();
 
-// ── Global Security Middlewares ───────────────────────────────────
-
-// Secure headers with Helmet
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
 app.use(helmet());
-
-// CORS configuration supporting both headers and credentials
 app.use(
   cors({
-    origin: "*", // allow all origins during development testing
-    methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    origin: env.corsOrigins,
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
   })
 );
 
-// General request rate limiting
-const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // limit each IP to 100 requests per windowMs
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    status: "error",
-    message: "Too many requests from this IP, please try again after 15 minutes."
-  }
-});
-app.use("/api/", limiter);
+app.use(
+  "/api/",
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: env.rateLimitPer15Min,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: { status: "fail", message: "Too many requests. Please wait a few minutes and try again." },
+  })
+);
 
-// Body Parsers with secure payload limits
-app.use(express.json({ limit: "5mb" }));
-app.use(express.urlencoded({ extended: true, limit: "5mb" }));
+app.use(express.json({ limit: "100kb" }));
 
-// Performance Response Timing Logger Middleware
 app.use((req: Request, res: Response, next: NextFunction) => {
-  const start = process.hrtime();
+  const start = process.hrtime.bigint();
   res.on("finish", () => {
-    const diff = process.hrtime(start);
-    const timeInMs = (diff[0] * 1e3 + diff[1] * 1e-6).toFixed(2);
-    logger.info(`[API Request Log] ${req.method} ${req.originalUrl} - status: ${res.statusCode} - duration: ${timeInMs}ms`);
+    const ms = Number(process.hrtime.bigint() - start) / 1e6;
+    logger.info(`${req.method} ${req.originalUrl} ${res.statusCode} ${ms.toFixed(1)}ms`);
   });
   next();
 });
 
-// Serve uploaded documents statically
-app.use("/uploads", express.static(path.join(process.cwd(), "uploads")));
-
-// Mount Swagger Documentation endpoint
 app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerDocument));
 
-// ── Comprehensive System Health Check ─────────────────────────────
+// Health of the API and everything it depends on.
 app.get("/health", async (_req: Request, res: Response) => {
-  let dbStatus = "DOWN";
-  let ocrStatus = "DOWN";
-  let aiStatus = "DOWN";
-  let walletStatus = "DOWN";
-
-  // 1. Check Database connection
-  try {
-    await prisma.$queryRaw`SELECT 1;`;
-    dbStatus = "UP";
-  } catch (dbErr) {
-    logger.error(dbErr, "Database health check failed");
-  }
-
-  // 2. Check OCR Server health check
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 1000);
-    const ocrRes = await fetch("http://localhost:5001/health", { signal: controller.signal });
-    clearTimeout(timeoutId);
-    if (ocrRes.ok) ocrStatus = "UP";
-  } catch (err) {
-    // OCR server is likely down or in sandbox mode
-  }
-
-  // 3. Check AI Server health check
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 1000);
-    const aiRes = await fetch("http://localhost:5002/health", { signal: controller.signal });
-    clearTimeout(timeoutId);
-    if (aiRes.ok) aiStatus = "UP";
-  } catch (err) {
-    // AI server is likely down or in sandbox mode
-  }
-
-  // 4. Check Wallet Server health check
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 1000);
-    const walletRes = await fetch("http://localhost:5003/health", { signal: controller.signal });
-    clearTimeout(timeoutId);
-    if (walletRes.ok) walletStatus = "UP";
-  } catch (err) {
-    // Wallet server is likely down or in sandbox mode
-  }
-
-  const overallStatus = (dbStatus === "UP" && walletStatus === "UP") ? "UP" : "DEGRADED";
-
-  res.status(200).json({
-    status: overallStatus,
-    timestamp: new Date().toISOString(),
-    services: {
-      database: dbStatus,
-      ocrServer: ocrStatus,
-      aiServer: aiStatus,
-      walletServer: walletStatus
-    }
-  });
+  const dbCheck = prisma.$queryRaw`SELECT 1`
+    .then(() => "UP" as const)
+    .catch((err: unknown) => {
+      logger.error({ err }, "Database health check failed");
+      return "DOWN" as const;
+    });
+  const [database, others] = await Promise.all([dbCheck, servicesHealth()]);
+  const services = { database, ...others };
+  const status = Object.values(services).every((s) => s === "UP") ? "UP" : "DEGRADED";
+  res.status(200).json({ status, demoMode: env.demoMode, timestamp: new Date().toISOString(), services });
 });
 
-// ── API Routes ────────────────────────────────────────────────────
 app.use("/api/v1", routes);
 
-// ── Error Handling Middleware ─────────────────────────────────────
+app.use("/api", (_req: Request, _res: Response, next: NextFunction) => next(new NotFoundError("API route not found")));
+
 app.use(errorMiddleware);
 
 export default app;

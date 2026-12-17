@@ -2,46 +2,37 @@ import { Request, Response, NextFunction } from "express";
 import { verifyToken } from "@clerk/backend";
 import { UnauthorizedError } from "@/utils/errors";
 import { logger } from "@/config/logger";
+import { env, DEMO_TOKEN, DEMO_USER_ID } from "@/config/env";
 
-// Extend Express Request interface to support userId
 export interface AuthRequest extends Request {
   userId?: string;
 }
 
-export const authMiddleware = async (
-  req: AuthRequest,
-  _res: Response,
-  next: NextFunction
-): Promise<void> => {
+export const authMiddleware = async (req: AuthRequest, _res: Response, next: NextFunction): Promise<void> => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return next(new UnauthorizedError("Authentication token is required"));
+  }
+  const token = authHeader.slice("Bearer ".length).trim();
+
+  // Demo mode (DEMO_MODE=true): the fixed token "demo" acts as the shared demo user.
+  // Off by default. Never turn it on for a deployment that holds real data.
+  if (env.demoMode && token === DEMO_TOKEN) {
+    req.userId = DEMO_USER_ID;
+    return next();
+  }
+
+  if (!env.clerkSecretKey) {
+    return next(new UnauthorizedError(env.demoMode ? "Use the demo sign-in" : "Sign-in is not configured on the server"));
+  }
+
   try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      throw new UnauthorizedError("Authentication token is required");
-    }
-
-    const token = authHeader.split(" ")[1];
-
-    // Demo / testing bypass for local development APIs calls
-    if (process.env.NODE_ENV !== "production" && (token.startsWith("usr_") || token.startsWith("mock_"))) {
-      // Strip "mock_" prefix to get the real Clerk userId (e.g. mock_user_abc -> user_abc)
-      req.userId = token.startsWith("mock_") ? token.slice(5) : token;
-      return next();
-    }
-
-    // Official Clerk JWT token verification
-    const payload = await verifyToken(token, {
-      secretKey: process.env.CLERK_SECRET_KEY,
-      // Tolerate clock skew of up to 6 hours in development to avoid issues with GMT/local system clock mismatch
-      clockSkewInMs: process.env.NODE_ENV !== "production" ? 6 * 60 * 60 * 1000 : 5000,
-    });
-    if (!payload || !payload.sub) {
-      throw new UnauthorizedError("Invalid or expired session token");
-    }
-
+    const payload = await verifyToken(token, { secretKey: env.clerkSecretKey, clockSkewInMs: 10_000 });
+    if (!payload?.sub) throw new Error("Token has no subject");
     req.userId = payload.sub;
     next();
   } catch (error) {
-    logger.warn({ error }, "Clerk authentication failed");
-    next(new UnauthorizedError(error instanceof Error ? error.message : "Authentication failed"));
+    logger.warn({ err: error instanceof Error ? error.message : error }, "Clerk token rejected");
+    next(new UnauthorizedError("Your session has expired. Please sign in again."));
   }
 };
