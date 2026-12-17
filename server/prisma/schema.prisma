@@ -87,14 +87,14 @@ model Transaction {
   status           String   // PENDING, COMPLETED, FAILED, REVERSED
   walletType       String   // MAIN, SAVINGS, STRICT
   classification   String?  // ESSENTIAL, NON_ESSENTIAL
+  reference        String?  @unique // idempotency key, set by the wallet service
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
+  @@index([userId, createdAt])
   @@index([walletType])
-  @@index([createdAt])
 }
 
 model Notification {
@@ -109,7 +109,7 @@ model Notification {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
+  @@index([userId, createdAt])
   @@index([read])
 }
 
@@ -117,8 +117,9 @@ model VerificationRequest {
   id             String   @id @default(uuid())
   userId         String
   amount         Decimal  @db.Decimal(18, 2)
-  status         String   // PENDING_VERIFICATION, VERIFYING, APPROVED, REJECTED, EXPIRED
+  status         String   // PENDING_VERIFICATION, VERIFYING, APPROVED, REJECTED, CANCELLED, EXPIRED
   classification String?  // ESSENTIAL, NON_ESSENTIAL
+  category       String?  // e.g. Medical, Rent, Gaming
   confidence     Float?
   reasoning      String?
   documentUrl    String?
