@@ -1,0 +1,259 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import request from "supertest";
+import type { Express } from "express";
+import type { PrismaClient } from "@prisma/client";
+import { configureEnv, defaultHandlers, startStub, Stub } from "./helpers";
+
+let stub: Stub;
+let app: Express;
+let prisma: PrismaClient;
+
+const DEMO = "demo_user";
+const auth = { Authorization: "Bearer demo" };
+
+beforeAll(async () => {
+  stub = await startStub();
+  configureEnv(stub.url);
+  // Import after the environment is set, because config is read at import time.
+  app = (await import("@/app")).default;
+  prisma = (await import("@/prisma/client")).prisma;
+  await request(app).post("/api/v1/users/sync").set(auth).send({ firstName: "a", lastName: "b", email: "demo@smartsave.local" });
+});
+
+afterAll(async () => {
+  await stub?.close();
+  await prisma?.$disconnect();
+});
+
+beforeEach(async () => {
+  stub.calls.length = 0;
+  Object.assign(stub.handlers, defaultHandlers());
+  await prisma.verificationRequest.deleteMany({ where: { userId: DEMO } });
+  await prisma.transaction.deleteMany({ where: { userId: DEMO } });
+  await prisma.notification.deleteMany({ where: { userId: DEMO } });
+  await prisma.strictSavings.update({ where: { userId: DEMO }, data: { balance: 500 } });
+  await prisma.wallet.update({ where: { userId: DEMO }, data: { balance: 1000 } });
+});
+
+const transferCalls = () => stub.calls.filter((c) => c.path === "/transfer").map((c) => JSON.parse(c.body));
+
+async function startWithdrawal(amount = 100) {
+  const res = await request(app).post("/api/v1/strict-savings/withdraw").set(auth).send({ amount });
+  expect(res.status).toBe(200);
+  return res.body.data.requestId as string;
+}
+
+function upload(requestId: string) {
+  return request(app)
+    .post("/api/v1/strict-savings/upload")
+    .set(auth)
+    .field("requestId", requestId)
+    .attach("document", Buffer.from("CITY HOSPITAL\nTotal Due: 100.00"), { filename: "bill.txt", contentType: "text/plain" });
+}
+
+const statusOf = async (id: string) => (await prisma.verificationRequest.findUniqueOrThrow({ where: { id } })).status;
+
+describe("auth", () => {
+  it("rejects requests without a token", async () => {
+    expect((await request(app).get("/api/v1/wallet")).status).toBe(401);
+  });
+
+  it("rejects an unknown token", async () => {
+    expect((await request(app).get("/api/v1/wallet").set({ Authorization: "Bearer mock_user_x" })).status).toBe(401);
+  });
+
+  it("accepts the demo token in demo mode", async () => {
+    const res = await request(app).get("/api/v1/wallet").set(auth);
+    expect(res.status).toBe(200);
+    expect(Number(res.body.data.wallet.balance)).toBe(1000);
+  });
+});
+
+describe("input validation", () => {
+  it.each([[0], [-1], [1.234], ["10"], [null], [2_000_000]])("rejects amount %s", async (amount) => {
+    const res = await request(app).post("/api/v1/wallet/deposit").set(auth).send({ amount });
+    expect(res.status).toBe(400);
+    expect(transferCalls()).toHaveLength(0);
+  });
+
+  it("rejects malformed JSON", async () => {
+    const res = await request(app).post("/api/v1/wallet/deposit").set(auth).set("Content-Type", "application/json").send("{oops");
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects a bad transactions limit", async () => {
+    expect((await request(app).get("/api/v1/transactions?limit=-3").set(auth)).status).toBe(400);
+  });
+});
+
+describe("wallet and savings", () => {
+  it("deposit sends EXTERNAL -> MAIN_WALLET with the amount as a 2-decimal string", async () => {
+    const res = await request(app).post("/api/v1/wallet/deposit").set(auth).send({ amount: 12.5, description: "Top up" });
+    expect(res.status).toBe(200);
+    expect(transferCalls()).toEqual([
+      expect.objectContaining({ userId: DEMO, amount: "12.50", from: "EXTERNAL", to: "MAIN_WALLET", transactionType: "DEPOSIT", description: "Top up" }),
+    ]);
+  });
+
+  it("savings deposit and withdraw move between main wallet and normal savings", async () => {
+    await request(app).post("/api/v1/savings/deposit").set(auth).send({ amount: 10 });
+    await request(app).post("/api/v1/savings/withdraw").set(auth).send({ amount: 5 });
+    const calls = transferCalls();
+    expect(calls[0]).toMatchObject({ from: "MAIN_WALLET", to: "NORMAL_SAVINGS" });
+    expect(calls[1]).toMatchObject({ from: "NORMAL_SAVINGS", to: "MAIN_WALLET" });
+  });
+
+  it("strict deposit moves main wallet -> strict savings", async () => {
+    await request(app).post("/api/v1/strict-savings/deposit").set(auth).send({ amount: 10 });
+    expect(transferCalls()[0]).toMatchObject({ from: "MAIN_WALLET", to: "STRICT_SAVINGS" });
+  });
+
+  it("passes on 'not enough money' from the wallet service as 409", async () => {
+    stub.handlers["/transfer"] = () => ({ status: 409, body: { detail: "Not enough money in Main Wallet. Available: $1.00" } });
+    const res = await request(app).post("/api/v1/wallet/withdraw").set(auth).send({ amount: 50 });
+    expect(res.status).toBe(409);
+    expect(res.body.message).toContain("Not enough money");
+  });
+
+  it("does not retry a transfer without a reference (it could double-spend)", async () => {
+    stub.handlers["/transfer"] = () => ({ status: 503, body: { detail: "db down" } });
+    const res = await request(app).post("/api/v1/wallet/withdraw").set(auth).send({ amount: 50 });
+    expect(res.status).toBe(503);
+    expect(transferCalls()).toHaveLength(1);
+  });
+});
+
+describe("strict savings withdrawal", () => {
+  it("refuses to start a withdrawal larger than the strict balance", async () => {
+    const res = await request(app).post("/api/v1/strict-savings/withdraw").set(auth).send({ amount: 501 });
+    expect(res.status).toBe(409);
+  });
+
+  it("approves an essential bill and pays out once with an idempotency reference", async () => {
+    const id = await startWithdrawal(100);
+    const res = await upload(id);
+    expect(res.status).toBe(200);
+    expect(res.body.data.decision).toBe("APPROVED");
+    expect(transferCalls()).toEqual([
+      expect.objectContaining({ amount: "100.00", from: "STRICT_SAVINGS", to: "MAIN_WALLET", transactionType: "WITHDRAWAL", reference: `strict-withdrawal:${id}` }),
+    ]);
+    const saved = await prisma.verificationRequest.findUniqueOrThrow({ where: { id } });
+    expect(saved).toMatchObject({ status: "APPROVED", classification: "ESSENTIAL", category: "Medical" });
+    expect(await prisma.notification.count({ where: { userId: DEMO, title: "Withdrawal approved" } })).toBe(1);
+  });
+
+  it("rejects a non-essential receipt, moves no money and records a blocked transaction", async () => {
+    stub.handlers["/verify"] = () => ({
+      status: 200,
+      body: { approved: false, essential: false, category: "Gaming", confidence: 0.9, reason: "Video games", model: "stub" },
+    });
+    const id = await startWithdrawal(100);
+    const res = await upload(id);
+    expect(res.body.data.decision).toBe("REJECTED");
+    expect(transferCalls()).toHaveLength(0);
+    expect(await statusOf(id)).toBe("REJECTED");
+    expect(await prisma.transaction.count({ where: { userId: DEMO, status: "FAILED", walletType: "STRICT" } })).toBe(1);
+  });
+
+  it("rejects an unreadable document without calling the AI service", async () => {
+    stub.handlers["/ocr"] = () => ({ status: 200, body: { success: false, rawText: "", confidence: 0, pages: 1, fields: { merchant: "", date: "", amount: "0" } } });
+    const id = await startWithdrawal(100);
+    const res = await upload(id);
+    expect(res.body.data.decision).toBe("REJECTED");
+    expect(stub.calls.some((c) => c.path === "/verify")).toBe(false);
+  });
+
+  it("only one of several parallel uploads for the same request is processed", async () => {
+    stub.handlers["/ocr"] = () => ({ ...defaultHandlers()["/ocr"]!({ path: "", body: "" }), delayMs: 100 });
+    const id = await startWithdrawal(100);
+    const results = await Promise.all(Array.from({ length: 5 }, () => upload(id)));
+    const codes = results.map((r) => r.status).sort();
+    expect(codes).toEqual([200, 409, 409, 409, 409]);
+    expect(transferCalls()).toHaveLength(1);
+  });
+
+  it("a second upload after a decision is refused", async () => {
+    const id = await startWithdrawal(100);
+    expect((await upload(id)).status).toBe(200);
+    expect((await upload(id)).status).toBe(409);
+    expect(transferCalls()).toHaveLength(1);
+  });
+
+  it("OCR down: 503, no money moves, request can be retried", async () => {
+    stub.handlers["/ocr"] = () => ({ status: 503, body: { detail: "down" } });
+    const id = await startWithdrawal(100);
+    expect((await upload(id)).status).toBe(503);
+    expect(await statusOf(id)).toBe("PENDING_VERIFICATION");
+    expect(transferCalls()).toHaveLength(0);
+
+    stub.handlers["/ocr"] = defaultHandlers()["/ocr"]!;
+    expect((await upload(id)).body.data.decision).toBe("APPROVED");
+  });
+
+  it("wallet times out during payout: request is released and the retry reuses the same reference", async () => {
+    stub.handlers["/transfer"] = () => ({ status: 200, body: {}, delayMs: 2000 });
+    const id = await startWithdrawal(100);
+    expect((await upload(id)).status).toBe(503);
+    expect(await statusOf(id)).toBe("PENDING_VERIFICATION");
+
+    stub.handlers["/transfer"] = defaultHandlers()["/transfer"]!;
+    expect((await upload(id)).body.data.decision).toBe("APPROVED");
+    const refs = new Set(transferCalls().map((c) => c.reference));
+    expect(refs).toEqual(new Set([`strict-withdrawal:${id}`]));
+  });
+
+  it("not enough money at payout time turns into a rejection", async () => {
+    stub.handlers["/transfer"] = () => ({ status: 409, body: { detail: "Not enough money in Strict Savings. Available: $0.00" } });
+    const id = await startWithdrawal(100);
+    const res = await upload(id);
+    expect(res.body.data.decision).toBe("REJECTED");
+    expect(await statusOf(id)).toBe("REJECTED");
+  });
+
+  it("the client cannot approve its own request; it can only cancel", async () => {
+    const id = await startWithdrawal(100);
+    const approve = await request(app).post("/api/v1/strict-savings/decide").set(auth).send({ requestId: id, status: "APPROVED" });
+    expect(approve.status).toBe(400);
+    const cancel = await request(app).post("/api/v1/strict-savings/decide").set(auth).send({ requestId: id, status: "REJECTED" });
+    expect(cancel.status).toBe(200);
+    expect(await statusOf(id)).toBe("CANCELLED");
+    expect((await upload(id)).status).toBe(409);
+    expect(transferCalls()).toHaveLength(0);
+  });
+
+  it("an expired request cannot be used", async () => {
+    const id = await startWithdrawal(100);
+    await prisma.verificationRequest.update({ where: { id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    const res = await upload(id);
+    expect(res.status).toBe(409);
+    expect(res.body.message).toContain("expired");
+    expect(await statusOf(id)).toBe("EXPIRED");
+  });
+
+  it("another user's request id is not found", async () => {
+    const other = await prisma.user.upsert({
+      where: { id: "test_other" },
+      update: {},
+      create: { id: "test_other", firstName: "O", lastName: "U", email: "other@example.test" },
+    });
+    const req = await prisma.verificationRequest.create({
+      data: { userId: other.id, amount: 10, status: "PENDING_VERIFICATION", expiresAt: new Date(Date.now() + 60_000) },
+    });
+    expect((await upload(req.id)).status).toBe(404);
+    await prisma.user.delete({ where: { id: other.id } });
+  });
+
+  it("rejects files of the wrong type and missing files", async () => {
+    const id = await startWithdrawal(100);
+    const exe = await request(app)
+      .post("/api/v1/strict-savings/upload")
+      .set(auth)
+      .field("requestId", id)
+      .attach("document", Buffer.from("MZ"), { filename: "x.exe", contentType: "application/octet-stream" });
+    expect(exe.status).toBe(400);
+    const none = await request(app).post("/api/v1/strict-savings/upload").set(auth).field("requestId", id);
+    expect(none.status).toBe(400);
+    const badId = await request(app).post("/api/v1/strict-savings/upload").set(auth).field("requestId", "not-a-uuid");
+    expect(badId.status).toBe(400);
+  });
+});
