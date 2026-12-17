@@ -8,10 +8,8 @@ from datetime import datetime
 from typing import Dict, Any, Optional
 from pydantic import BaseModel, Field
 from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 import google.generativeai as genai
-from mcp.server.fastmcp import FastMCP
 import uvicorn
 
 # Load environment variables
@@ -23,11 +21,13 @@ logger = logging.getLogger("smartsave-ai-server")
 
 # Configure Gemini if key is provided
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_TIMEOUT_S = float(os.getenv("GEMINI_TIMEOUT_S", "20"))
 if GEMINI_API_KEY:
     genai.configure(api_key=GEMINI_API_KEY)
-    logger.info("📡 Google Gemini API client configured successfully.")
+    logger.info("Gemini API configured.")
 else:
-    logger.warning("🛑 GEMINI_API_KEY not found in environment. Running in semantic heuristic mode.")
+    logger.warning("GEMINI_API_KEY not set. Using the built-in keyword rules.")
 
 # ── Pydantic Request/Response Models ────────────────────────────────
 
@@ -103,7 +103,6 @@ def local_heuristic_classify(payload: OCRPayload) -> Dict[str, Any]:
     # Extract keywords from rawText or fields
     text_corpus = (payload.rawText or "").lower()
     merchant = (payload.merchant or (payload.fields.merchant if payload.fields else "unknown")).lower()
-    amount = float(payload.amount or (payload.fields.amount if payload.fields else "0.00") or "0.00")
 
     # Define classification map — ORDER MATTERS: essential checks run first
     rules = [
@@ -258,13 +257,13 @@ def local_heuristic_classify(payload: OCRPayload) -> Dict[str, Any]:
                 "model": "heuristic-fallback"
             }
 
-    # Default category mapping
+    # Nothing matched: do not approve, and say so plainly.
     return {
         "approved": False,
         "essential": False,
-        "category": "Shopping",
-        "confidence": 0.90,
-        "reason": f"Document merchant '{merchant.title()}' or contents did not match any standard essential categories. Defaulted to Shopping (non-essential).",
+        "category": "Unrecognized",
+        "confidence": 0.5,
+        "reason": f"Could not match '{merchant.title()}' or the document text to an essential expense category, so the withdrawal is not approved.",
         "model": "heuristic-fallback"
     }
 
@@ -294,20 +293,18 @@ Based on the above, determine if this is an ESSENTIAL or NON-ESSENTIAL expense a
     logger.info(f"Gemini prompt prepared — merchant: {merchant}, amount: {amount}, rawText chars: {len(raw_text)}")
 
     # Retry parameters (up to 3 retries, exponential backoff)
-    max_retries = 3
+    max_retries = 2
     base_backoff = 1.0
 
     for attempt in range(max_retries):
         try:
             logger.info(f"Querying Gemini API (Attempt {attempt + 1}/{max_retries})...")
             
-            # Use gemini-2.5-flash as the standard fast cost-effective text model
-            model = genai.GenerativeModel("gemini-2.5-flash")
-            
-            # Execute generation
+            model = genai.GenerativeModel(GEMINI_MODEL)
             response = model.generate_content(
                 f"{SYSTEM_PROMPT}\n{user_content}",
-                generation_config={"response_mime_type": "application/json"}
+                generation_config={"response_mime_type": "application/json"},
+                request_options={"timeout": GEMINI_TIMEOUT_S},
             )
             
             if response and response.text:
@@ -320,7 +317,10 @@ Based on the above, determine if this is an ESSENTIAL or NON-ESSENTIAL expense a
                 # Confirm all keys are present
                 keys = ["approved", "essential", "category", "confidence", "reason"]
                 if all(k in parsed_json for k in keys):
-                    parsed_json["model"] = "gemini-2.5-flash"
+                    parsed_json["model"] = GEMINI_MODEL
+                    # The model's "approved" must agree with "essential".
+                    parsed_json["approved"] = bool(parsed_json["essential"]) and bool(parsed_json["approved"])
+                    parsed_json["confidence"] = max(0.0, min(1.0, float(parsed_json["confidence"])))
                     return parsed_json
 
             raise ValueError("Empty or invalid structured JSON returned by model.")
@@ -335,42 +335,13 @@ Based on the above, determine if this is an ESSENTIAL or NON-ESSENTIAL expense a
 
     return local_heuristic_classify(payload)
 
-# ── FastMCP Server Instantiation ──────────────────────────────────
+# ── HTTP API ──────────────────────────────────────────────────────
 
-mcp = FastMCP("AI-Verification-Server")
+app = FastAPI(title="SmartSave AI Verification Service", version="1.1.0")
 
-@mcp.tool()
-def verify_expense(ocr_data: dict) -> dict:
-    """Classify whether the OCR parsed document represents an ESSENTIAL or NON-ESSENTIAL expense."""
-    logger.info("MCP Tool verify_expense called.")
-    try:
-        payload = OCRPayload(**ocr_data)
-        return gemini_classify(payload)
-    except Exception as e:
-        logger.error(f"MCP Tool error: {e}")
-        return {
-            "approved": False,
-            "essential": False,
-            "category": "Unknown",
-            "confidence": 0.00,
-            "reason": f"Error parsing input data: {str(e)}",
-            "model": "error-state"
-        }
-
-# ── FastAPI REST Layer ────────────────────────────────────────────
-
-app = FastAPI(title="SmartSave AI Verification Service", version="1.0.0")
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 @app.post("/verify", response_model=VerificationResponse)
-async def verify_endpoint(payload: OCRPayload):
+def verify_endpoint(payload: OCRPayload):
     """Exposes HTTP REST endpoint for expense document classification verification."""
     try:
         result = gemini_classify(payload)
@@ -381,13 +352,28 @@ async def verify_endpoint(payload: OCRPayload):
 
 @app.get("/health")
 def health():
-    return {"status": "UP", "timestamp": datetime.utcnow().isoformat()}
+    return {"status": "UP", "mode": "gemini" if GEMINI_API_KEY else "heuristic"}
 
-# Entrypoint for running FastAPI or MCP
+def build_mcp():
+    """Optional MCP (stdio) interface with the same classifier."""
+    from mcp.server.fastmcp import FastMCP
+
+    mcp = FastMCP("AI-Verification-Server")
+
+    @mcp.tool()
+    def verify_expense(ocr_data: dict) -> dict:
+        """Classify whether an OCR-read receipt is an ESSENTIAL or NON-ESSENTIAL expense."""
+        try:
+            return gemini_classify(OCRPayload(**ocr_data))
+        except Exception as e:  # noqa: BLE001
+            return {"approved": False, "essential": False, "category": "Unknown", "confidence": 0.0,
+                    "reason": f"Error parsing input data: {e}", "model": "error-state"}
+
+    return mcp
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "mcp":
-        logger.info("Starting FastMCP stdio loop...")
-        mcp.run()
+        build_mcp().run()
     else:
-        logger.info("Starting FastAPI HTTP REST server...")
-        uvicorn.run(app, host="0.0.0.0", port=5002)
+        uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "5002")))

@@ -52,5 +52,51 @@ class TestAIClassification(unittest.TestCase):
         self.assertFalse(res["essential"])
         self.assertEqual(res["category"], "Gaming")
 
+    def test_unknown_document_is_not_approved(self):
+        res = local_heuristic_classify(OCRPayload(rawText="ACME LLC\nItem 1\nTotal 12.00", merchant="ACME LLC"))
+        self.assertFalse(res["approved"])
+        self.assertEqual(res["category"], "Unrecognized")
+
+    def test_bad_amount_does_not_crash(self):
+        res = local_heuristic_classify(OCRPayload(rawText="City Hospital", amount="not a number"))
+        self.assertTrue(res["approved"])
+
+
+DEMO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "demo")
+
+
+class TestDemoReceipts(unittest.TestCase):
+    """The sample bills in demo/ must give the results the README promises."""
+
+    expected = {
+        "hospital_bill.png.txt": (True, "Medical"),
+        "electricity_bill.png.txt": (True, "Electricity"),
+        "rent_receipt.png.txt": (True, "Rent"),
+        "shopping_receipt.png.txt": (False, None),
+        "gaming_invoice.png.txt": (False, "Gaming"),
+    }
+
+    def test_demo_files(self):
+        for name, (approved, category) in self.expected.items():
+            with open(os.path.join(DEMO_DIR, name), encoding="utf-8") as fh:
+                text = fh.read()
+            res = local_heuristic_classify(OCRPayload(rawText=text, merchant=text.splitlines()[0]))
+            self.assertEqual(res["approved"], approved, f"{name}: {res}")
+            if category:
+                self.assertEqual(res["category"], category, f"{name}: {res}")
+
+
+class TestHttpApi(unittest.TestCase):
+    def test_verify_endpoint(self):
+        from fastapi.testclient import TestClient
+        from app import app
+
+        client = TestClient(app)
+        res = client.post("/verify", json={"rawText": "CON EDISON\nElectricity\nTotal Due: 145.20", "merchant": "CON EDISON"})
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.json()["approved"])
+        self.assertEqual(client.get("/health").json()["status"], "UP")
+
+
 if __name__ == "__main__":
     unittest.main()
