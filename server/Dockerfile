@@ -1,33 +1,29 @@
-FROM node:20-alpine AS builder
-
+# Build from the repository root: docker build -f server/Dockerfile .
+FROM node:20-alpine AS build
 WORKDIR /app
-
-COPY package*.json ./
-RUN npm ci
-
-COPY . .
-
-# Generate Prisma Client
-RUN npx prisma generate
-
-# Build TypeScript code
-RUN npm run build
+RUN apk add --no-cache openssl
+COPY package.json package-lock.json ./
+COPY server/package.json server/
+COPY apps/web/package.json apps/web/
+RUN npm ci -w server --include-workspace-root=false
+COPY server server
+RUN npm run prisma:generate -w server && npm run build -w server
 
 FROM node:20-alpine
-
 WORKDIR /app
-
-COPY package*.json ./
-RUN npm ci --only=production
-
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/prisma ./prisma
-COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
-COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
-
-EXPOSE 5000
-
-ENV PORT=5000
+RUN apk add --no-cache openssl
 ENV NODE_ENV=production
+COPY package.json package-lock.json ./
+COPY server/package.json server/
+COPY apps/web/package.json apps/web/
+RUN npm ci -w server --include-workspace-root=false --omit=dev && npm cache clean --force
+COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
+COPY --from=build /app/server/dist ./server/dist
+COPY server/prisma ./server/prisma
 
-CMD ["node", "dist/server.js"]
+WORKDIR /app/server
+USER node
+EXPOSE 5000
+HEALTHCHECK --interval=10s --timeout=5s --retries=5 CMD wget -qO- http://localhost:5000/health > /dev/null || exit 1
+# Apply database migrations, then start the API.
+CMD ["sh", "-c", "npx prisma migrate deploy && node dist/server.js"]
