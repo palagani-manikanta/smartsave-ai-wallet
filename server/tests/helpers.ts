@@ -27,6 +27,7 @@ export const defaultHandlers = (): Record<string, StubHandler> => ({
       confidence: 0.9,
       pages: 1,
       fields: { merchant: "CITY HOSPITAL", date: "2026-01-01", amount: "100.00" },
+      amountFound: true,
     },
   }),
   "/verify": () => ({

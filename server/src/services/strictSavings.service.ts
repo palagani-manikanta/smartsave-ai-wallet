@@ -1,3 +1,5 @@
+import { createHash } from "crypto";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/prisma/client";
 import { logger } from "@/config/logger";
 import { ConflictError, NotFoundError, ServiceUnavailableError } from "@/utils/errors";
@@ -20,6 +22,14 @@ export const withdrawalReference = (requestId: string) => `strict-withdrawal:${r
 
 const fmt = (n: number) => `$${n.toFixed(2)}`;
 
+/** Bill totals are compared in cents so float noise cannot flip a decision. */
+const cents = (n: number) => Math.round(n * 100);
+
+type Decision = Pick<AiResult, "category" | "confidence" | "reason">;
+
+/** Category stored on withdrawals made after the lock end date. */
+const LOCK_ENDED = "Lock ended";
+
 export class StrictSavingsService {
   public static async getStrictAccount(userId: string) {
     const account = await prisma.strictSavings.findUnique({ where: { userId } });
@@ -34,8 +44,11 @@ export class StrictSavingsService {
   }
 
   /**
-   * Step 1 of a strict withdrawal: create a request that needs a document.
-   * Every strict withdrawal needs a verified document; there is no auto-approval.
+   * Step 1 of a strict withdrawal.
+   * - While the lock is running: create a request that needs a document.
+   * - After the lock end date: the money is no longer locked, so it is paid
+   *   out straight away (still with an idempotency reference).
+   * The withdrawal threshold is stored but does not skip the document check.
    */
   public static async initiateWithdrawal(userId: string, amount: number) {
     const strict = await StrictSavingsService.getStrictAccount(userId);
@@ -44,6 +57,10 @@ export class StrictSavingsService {
     }
 
     const now = new Date();
+    if (strict.endDate <= now) {
+      return StrictSavingsService.withdrawUnlocked(userId, amount, now);
+    }
+
     const [, request] = await prisma.$transaction([
       // Tidy up this user's requests that timed out.
       prisma.verificationRequest.updateMany({
@@ -86,20 +103,16 @@ export class StrictSavingsService {
    */
   public static async verifyWithDocument(userId: string, requestId: string, file: UploadedDocument) {
     const now = new Date();
-    const claimed = await prisma.verificationRequest.updateMany({
-      where: {
-        id: requestId,
-        userId,
-        expiresAt: { gt: now },
-        OR: [
-          { status: "PENDING_VERIFICATION" },
-          { status: "VERIFYING", updatedAt: { lt: new Date(now.getTime() - STALE_VERIFYING_MS) } },
-        ],
-      },
-      data: { status: "VERIFYING", documentName: file.originalname.slice(0, 200), documentSize: file.size, mimeType: file.mimetype },
+    const documentHash = createHash("sha256").update(file.buffer).digest("hex");
+    const claimed = await StrictSavingsService.claim(requestId, userId, now, {
+      status: "VERIFYING",
+      documentName: file.originalname.slice(0, 200),
+      documentSize: file.size,
+      mimeType: file.mimetype,
+      documentHash,
     });
 
-    if (claimed.count === 0) {
+    if (claimed === 0) {
       await StrictSavingsService.explainUnclaimable(userId, requestId, now);
     }
 
@@ -110,16 +123,19 @@ export class StrictSavingsService {
     let ai: AiResult;
     try {
       ocr = await readDocument(file, amount);
-      ai = ocr.success
-        ? await classifyExpense(ocr, amount)
-        : {
+      const problem = ocr.success ? StrictSavingsService.checkBillTotal(ocr, amount) : null;
+      ai = !ocr.success
+        ? {
             approved: false,
             essential: false,
             category: "Unreadable",
             confidence: 0,
             reason: "No readable text was found in the document, so the expense could not be checked.",
             model: "none",
-          };
+          }
+        : problem
+          ? { approved: false, essential: false, category: "Amount mismatch", confidence: 1, reason: problem, model: "none" }
+          : await classifyExpense(ocr, amount);
     } catch (err) {
       await StrictSavingsService.release(requestId);
       throw err;
@@ -153,6 +169,105 @@ export class StrictSavingsService {
 
   // ── internals ──────────────────────────────────────────────────
 
+  /**
+   * Move a request into VERIFYING with a conditional update, so only one
+   * caller can work on it. Returns how many rows were claimed (0 or 1).
+   */
+  private static async claim(
+    requestId: string,
+    userId: string,
+    now: Date,
+    data: Prisma.VerificationRequestUpdateManyMutationInput
+  ): Promise<number> {
+    try {
+      const claimed = await prisma.verificationRequest.updateMany({
+        where: {
+          id: requestId,
+          userId,
+          expiresAt: { gt: now },
+          OR: [
+            { status: "PENDING_VERIFICATION" },
+            { status: "VERIFYING", updatedAt: { lt: new Date(now.getTime() - STALE_VERIFYING_MS) } },
+          ],
+        },
+        data,
+      });
+      return claimed.count;
+    } catch (err) {
+      // The partial unique index on (userId, documentHash) for VERIFYING/APPROVED rows.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        throw new ConflictError("This document was already used for another withdrawal. Please upload a different bill.");
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * The bill must show a total, and the total must cover the amount asked for.
+   * Returns the reason to refuse, or null if the amount is fine.
+   */
+  private static checkBillTotal(ocr: OcrResult, amount: number): string | null {
+    // Older OCR builds do not send amountFound; then fields.amount may be a default, so skip the check.
+    if (ocr.amountFound === undefined) return null;
+    if (!ocr.amountFound) {
+      return "No total amount was found on the document. Please upload a bill that shows the amount due.";
+    }
+    const billTotal = Number(ocr.fields?.amount);
+    if (!Number.isFinite(billTotal)) {
+      return "The total on the document could not be read. Please upload a clearer bill.";
+    }
+    if (cents(billTotal) < cents(amount)) {
+      return `The bill total (${fmt(billTotal)}) is less than the amount you asked for (${fmt(amount)}).`;
+    }
+    return null;
+  }
+
+  /**
+   * Withdrawal after the lock end date. No document is needed. If a previous
+   * attempt for the same amount failed half way, reuse that request so the
+   * payout keeps the same idempotency reference and cannot happen twice.
+   */
+  private static async withdrawUnlocked(userId: string, amount: number, now: Date) {
+    const decision: Decision = {
+      category: LOCK_ENDED,
+      confidence: 1,
+      reason: "The lock end date has passed, so no document is needed.",
+    };
+
+    const previous = await prisma.verificationRequest.findFirst({
+      where: { userId, status: "PENDING_VERIFICATION", category: LOCK_ENDED, amount, expiresAt: { gt: now } },
+      orderBy: { createdAt: "asc" },
+    });
+    let requestId: string | null = null;
+    if (previous && (await StrictSavingsService.claim(previous.id, userId, now, { status: "VERIFYING" })) === 1) {
+      requestId = previous.id;
+    }
+    if (!requestId) {
+      const created = await prisma.verificationRequest.create({
+        data: {
+          userId,
+          amount,
+          status: "VERIFYING",
+          category: LOCK_ENDED,
+          expiresAt: new Date(now.getTime() + REQUEST_TTL_MS),
+        },
+      });
+      requestId = created.id;
+    }
+
+    const request = await StrictSavingsService.approve(userId, requestId, amount, decision, null);
+    return {
+      status: request.status as "APPROVED" | "REJECTED",
+      requestId,
+      amount,
+      expiresAt: request.expiresAt,
+      message:
+        request.status === "APPROVED"
+          ? `${fmt(amount)} moved to your wallet. The lock has ended, so no document was needed.`
+          : request.reasoning ?? "The withdrawal was refused.",
+    };
+  }
+
   private static async explainUnclaimable(userId: string, requestId: string, now: Date): Promise<never> {
     const existing = await prisma.verificationRequest.findFirst({ where: { id: requestId, userId } });
     if (!existing) throw new NotFoundError("Withdrawal request not found");
@@ -171,7 +286,13 @@ export class StrictSavingsService {
     });
   }
 
-  private static async approve(userId: string, requestId: string, amount: number, ai: AiResult) {
+  private static async approve(
+    userId: string,
+    requestId: string,
+    amount: number,
+    ai: Decision,
+    classification: "ESSENTIAL" | null = "ESSENTIAL"
+  ) {
     let transactionId: string;
     try {
       const result = await transfer({
@@ -180,7 +301,7 @@ export class StrictSavingsService {
         from: "STRICT_SAVINGS",
         to: "MAIN_WALLET",
         transactionType: "WITHDRAWAL",
-        description: `Verified withdrawal: ${ai.category}`.slice(0, 200),
+        description: (classification ? `Verified withdrawal: ${ai.category}` : "Withdrawal after the lock ended").slice(0, 200),
         reference: withdrawalReference(requestId),
       });
       transactionId = result.transactionId;
@@ -200,26 +321,28 @@ export class StrictSavingsService {
         where: { id: requestId },
         data: {
           status: "APPROVED",
-          classification: "ESSENTIAL",
+          classification,
           category: ai.category,
           confidence: ai.confidence,
           reasoning: ai.reason,
         },
       }),
-      prisma.transaction.updateMany({ where: { id: transactionId }, data: { classification: "ESSENTIAL" } }),
+      prisma.transaction.updateMany({ where: { id: transactionId }, data: { classification } }),
       prisma.notification.create({
         data: {
           userId,
           type: "SUCCESS",
           title: "Withdrawal approved",
-          message: `${fmt(amount)} moved from strict savings to your wallet. Reason: ${ai.category}.`,
+          message: classification
+            ? `${fmt(amount)} moved from strict savings to your wallet. Reason: ${ai.category}.`
+            : `${fmt(amount)} moved from strict savings to your wallet. The lock has ended.`,
         },
       }),
     ]);
     return request;
   }
 
-  private static async reject(userId: string, requestId: string, amount: number, reason: string, ai: AiResult) {
+  private static async reject(userId: string, requestId: string, amount: number, reason: string, ai: Decision) {
     const [request] = await prisma.$transaction([
       prisma.verificationRequest.update({
         where: { id: requestId },

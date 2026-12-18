@@ -55,6 +55,8 @@ export interface OcrResult {
   confidence: number;
   pages: number;
   fields: { merchant: string; date: string; amount: string };
+  /** False when fields.amount is only the default we sent (no total printed on the bill). */
+  amountFound?: boolean;
   error?: string;
 }
 
