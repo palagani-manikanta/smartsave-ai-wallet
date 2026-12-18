@@ -126,15 +126,12 @@ export default function SettingsPage() {
   const handleSaveEndDate = async () => {
     setEndDateError("");
     const selectedDate = new Date(endDateInput + "T23:59:59Z");
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
     if (isNaN(selectedDate.getTime())) {
       setEndDateError("Please select a valid date.");
       return;
     }
-    if (selectedDate <= today) {
-      setEndDateError("Maturity date must be in the future.");
+    if (selectedDate <= currentEndDate) {
+      setEndDateError("The lock can only be made longer. Pick a date after the current end date.");
       return;
     }
 
@@ -143,7 +140,7 @@ export default function SettingsPage() {
     if (success) {
       setIsEndDateModalOpen(false);
     } else {
-      setEndDateError("Failed to update maturity date.");
+      setEndDateError(useSmartSaveStore.getState().lastError ?? "Could not change the end date.");
     }
     setIsEndDateLoading(false);
   };

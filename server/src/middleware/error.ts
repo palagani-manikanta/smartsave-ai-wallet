@@ -38,6 +38,7 @@ export const errorMiddleware = (err: Error, _req: Request, res: Response, _next:
     res.status(err.statusCode).json({
       status: err.statusCode >= 500 ? "error" : "fail",
       message: err.message,
+      ...(err.code ? { code: err.code } : {}),
       ...(err instanceof ValidationError && err.errors ? { errors: err.errors } : {}),
     });
     return;

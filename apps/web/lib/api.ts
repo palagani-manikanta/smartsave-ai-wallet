@@ -13,7 +13,7 @@ export function setTokenGetter(fn: TokenGetter) {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, public readonly status: number) {
+  constructor(message: string, public readonly status: number, public readonly code?: string) {
     super(message);
   }
 }
@@ -46,7 +46,7 @@ export async function api<T = unknown>(path: string, { method = "GET", json, for
   const body = await res.json().catch(() => null);
   if (!res.ok) {
     const message = body?.message || (res.status >= 500 ? "Something went wrong on the server. Please try again." : `Request failed (${res.status})`);
-    throw new ApiError(message, res.status);
+    throw new ApiError(message, res.status, typeof body?.code === "string" ? body.code : undefined);
   }
   return body?.data as T;
 }

@@ -53,7 +53,12 @@ interface SmartSaveState {
   depositToNormalSavings: (amount: number) => Promise<boolean>;
   withdrawFromNormalSavings: (amount: number) => Promise<boolean>;
   depositToStrictSavings: (amount: number) => Promise<boolean>;
-  initiateStrictSavingsWithdrawal: (amount: number) => Promise<boolean>;
+  /**
+   * Start a strict withdrawal. Returns "PENDING_VERIFICATION" when a document is
+   * needed, "APPROVED"/"REJECTED" when the lock has ended and the server decided
+   * at once, or null on error (see lastError).
+   */
+  initiateStrictSavingsWithdrawal: (amount: number) => Promise<StrictWithdrawalStart | null>;
   uploadProofDocument: (file: File) => Promise<VerificationResult | null>;
   cancelVerification: () => Promise<boolean>;
   updateThreshold: (amount: number) => Promise<boolean>;
@@ -63,6 +68,13 @@ interface SmartSaveState {
   updateSettings: (settings: Partial<AppSettings>) => Promise<boolean>;
   setTheme: (theme: AppSettings["theme"]) => Promise<void>;
   resetAllData: () => void;
+  /** Demo mode only: reset the shared demo account to its starting state. */
+  resetDemo: () => Promise<boolean>;
+}
+
+export interface StrictWithdrawalStart {
+  status: "PENDING_VERIFICATION" | "APPROVED" | "REJECTED";
+  message: string;
 }
 
 const empty = {
@@ -176,22 +188,28 @@ export const useSmartSaveStore = create<SmartSaveState>()((set, get) => {
 
     depositToStrictSavings: (amount) => run(() => api("/strict-savings/deposit", { method: "POST", json: { amount } })),
 
-    initiateStrictSavingsWithdrawal: (amount) =>
-      run(async () => {
-        const data = await api<{ requestId: string; expiresAt: string }>("/strict-savings/withdraw", {
-          method: "POST",
-          json: { amount },
-        });
-        set({
-          currentVerificationRequest: {
-            id: data.requestId,
-            amount,
-            status: "PENDING_VERIFICATION",
-            expiresAt: data.expiresAt,
-            createdAt: new Date().toISOString(),
-          },
-        });
-      }),
+    initiateStrictSavingsWithdrawal: async (amount) => {
+      let started: StrictWithdrawalStart | null = null;
+      const ok = await run(async () => {
+        const data = await api<{ requestId: string; expiresAt: string } & StrictWithdrawalStart>(
+          "/strict-savings/withdraw",
+          { method: "POST", json: { amount } }
+        );
+        started = { status: data.status, message: data.message };
+        if (data.status === "PENDING_VERIFICATION") {
+          set({
+            currentVerificationRequest: {
+              id: data.requestId,
+              amount,
+              status: "PENDING_VERIFICATION",
+              expiresAt: data.expiresAt,
+              createdAt: new Date().toISOString(),
+            },
+          });
+        }
+      });
+      return ok ? started : null;
+    },
 
     uploadProofDocument: async (file) => {
       const request = get().currentVerificationRequest;
@@ -218,8 +236,11 @@ export const useSmartSaveStore = create<SmartSaveState>()((set, get) => {
           ocr: data.ocr,
         };
       } catch (err) {
-        // 409 = this request can no longer be used (expired, already decided).
-        if (err instanceof ApiError && err.status === 409) set({ currentVerificationRequest: null });
+        // 409 = this request can no longer be used (expired, already decided),
+        // except when only the file was the problem (already used for another withdrawal).
+        if (err instanceof ApiError && err.status === 409 && err.code !== "DOCUMENT_ALREADY_USED") {
+          set({ currentVerificationRequest: null });
+        }
         set({ lastError: messageOf(err) });
         return null;
       }
@@ -253,5 +274,11 @@ export const useSmartSaveStore = create<SmartSaveState>()((set, get) => {
     },
 
     resetAllData: () => set({ status: "idle", lastError: null, ...empty }),
+
+    resetDemo: async () => {
+      const ok = await run(() => api("/demo/reset", { method: "POST" }));
+      if (ok) set({ currentVerificationRequest: null });
+      return ok;
+    },
   };
 });
