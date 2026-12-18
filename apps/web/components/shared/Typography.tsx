@@ -45,7 +45,7 @@ export function BalanceDisplay({
     <div className={cn("flex flex-col gap-1", className)}>
       {/* Label row */}
       <div className="flex items-center gap-2">
-        <p className="text-xs uppercase tracking-wider font-medium text-white/60">
+        <p className="text-xs font-medium text-white/60">
           {label}
         </p>
         {onToggleVisibility && (

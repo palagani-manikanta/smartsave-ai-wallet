@@ -31,7 +31,7 @@ export function GlassCard({
   onClick,
   padding = "md",
   glow = "none",
-  animate = true,
+  animate = false,
 }: GlassCardProps) {
   const glowClass = {
     violet: "glow-violet",
@@ -86,17 +86,12 @@ export function WalletCard({
       initial="initial"
       animate="animate"
       className={cn(
-        "relative overflow-hidden rounded-3xl p-6",
+        "relative overflow-hidden rounded-2xl p-6",
         "gradient-wallet",
         "border border-violet-800/30",
-        "glow-violet",
         className
       )}
     >
-      {/* Decorative circles */}
-      <div className="absolute -top-12 -right-12 w-40 h-40 rounded-full bg-violet-500/10" />
-      <div className="absolute -bottom-8 -left-8 w-32 h-32 rounded-full bg-indigo-500/10" />
-      <div className="absolute top-1/2 right-8 w-20 h-20 rounded-full bg-violet-400/5" />
 
       <div className="relative z-10">
         {children}
@@ -110,7 +105,6 @@ export function WalletCard({
 interface SavingsCardProps {
   balance: number;
   currency?: string;
-  monthlyGrowth?: number;
   className?: string;
   children?: React.ReactNode;
 }
@@ -118,7 +112,6 @@ interface SavingsCardProps {
 export function SavingsCard({
   balance,
   currency = "USD",
-  monthlyGrowth = 0,
   className,
   children,
 }: SavingsCardProps) {
@@ -128,16 +121,12 @@ export function SavingsCard({
       initial="initial"
       animate="animate"
       className={cn(
-        "relative overflow-hidden rounded-3xl p-6",
+        "relative overflow-hidden rounded-2xl p-6",
         "gradient-savings",
         "border border-emerald-800/30",
-        "glow-emerald",
         className
       )}
     >
-      {/* Decorative elements */}
-      <div className="absolute -top-8 -right-8 w-36 h-36 rounded-full bg-emerald-400/10" />
-      <div className="absolute -bottom-6 -left-6 w-28 h-28 rounded-full bg-teal-400/10" />
 
       <div className="relative z-10">
         {children}
@@ -146,11 +135,10 @@ export function SavingsCard({
   );
 }
 
-// ── Strict Savings Card (dark + shimmer + AI) ─────────────────────
+// ── Strict Savings Card ───────────────────────────────────────────
 
 interface StrictSavingsCardProps {
   balance: number;
-  threshold?: number;
   currency?: string;
   className?: string;
   children?: React.ReactNode;
@@ -158,7 +146,6 @@ interface StrictSavingsCardProps {
 
 export function StrictSavingsCard({
   balance,
-  threshold = 500,
   currency = "USD",
   className,
   children,
@@ -169,26 +156,12 @@ export function StrictSavingsCard({
       initial="initial"
       animate="animate"
       className={cn(
-        "relative overflow-hidden rounded-3xl p-6 strict-shimmer",
+        "relative overflow-hidden rounded-2xl p-6",
         "gradient-strict",
         "border border-violet-900/40",
         className
       )}
-      style={{
-        boxShadow:
-          "0 20px 40px rgba(0,0,0,0.5), 0 0 60px rgba(139,92,246,0.12)",
-      }}
     >
-      {/* Animated gradient orb */}
-      <motion.div
-        className="absolute -top-16 -right-16 w-48 h-48 rounded-full"
-        style={{
-          background:
-            "radial-gradient(circle, rgba(139,92,246,0.15) 0%, transparent 70%)",
-        }}
-        animate={{ scale: [1, 1.1, 1], opacity: [0.6, 1, 0.6] }}
-        transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
-      />
 
       <div className="relative z-10">
         {children}

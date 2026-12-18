@@ -60,7 +60,7 @@ export default function DashboardPage() {
         <div className="flex flex-col gap-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="text-xs uppercase tracking-wider font-semibold text-text-secondary">
+              <span className="text-xs font-medium text-text-secondary">
                 All accounts
               </span>
             </div>
