@@ -9,7 +9,8 @@ from typing import Dict, Any, Optional
 from pydantic import BaseModel, Field
 from fastapi import FastAPI, HTTPException
 from dotenv import load_dotenv
-import google.generativeai as genai
+from google import genai
+from google.genai import types as genai_types
 import uvicorn
 
 # Load environment variables
@@ -24,8 +25,13 @@ logger = logging.getLogger("smartsave-ai-server")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 GEMINI_TIMEOUT_S = float(os.getenv("GEMINI_TIMEOUT_S", "20"))
+_gemini_client = None
 if GEMINI_API_KEY:
-    genai.configure(api_key=GEMINI_API_KEY)
+    # google-genai replaces the deprecated google-generativeai package.
+    _gemini_client = genai.Client(
+        api_key=GEMINI_API_KEY,
+        http_options=genai_types.HttpOptions(timeout=int(GEMINI_TIMEOUT_S * 1000)),
+    )
     logger.info("Gemini API configured.")
 else:
     logger.warning("GEMINI_API_KEY not set. Using the built-in keyword rules.")
@@ -272,8 +278,8 @@ def local_heuristic_classify(payload: OCRPayload) -> Dict[str, Any]:
 
 def gemini_classify(payload: OCRPayload) -> Dict[str, Any]:
     """Query Google Gemini API using generativeai library."""
-    if not GEMINI_API_KEY:
-        logger.warning("No GEMINI_API_KEY — using heuristic classifier")
+    if _gemini_client is None:
+        logger.warning("No GEMINI_API_KEY, using the keyword rules")
         return local_heuristic_classify(payload)
 
     # Resolve all available fields — top-level take priority, then nested fields object
@@ -301,13 +307,15 @@ Based on the above, determine if this is an ESSENTIAL or NON-ESSENTIAL expense a
         try:
             logger.info(f"Querying Gemini API (Attempt {attempt + 1}/{max_retries})...")
             
-            model = genai.GenerativeModel(GEMINI_MODEL)
-            response = model.generate_content(
-                f"{SYSTEM_PROMPT}\n{user_content}",
-                generation_config={"response_mime_type": "application/json"},
-                request_options={"timeout": GEMINI_TIMEOUT_S},
+            response = _gemini_client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=user_content,
+                config=genai_types.GenerateContentConfig(
+                    system_instruction=SYSTEM_PROMPT,
+                    response_mime_type="application/json",
+                ),
             )
-            
+
             if response and response.text:
                 clean_text = response.text.strip()
                 # Clean code blocks if LLM ignored strict instructions
