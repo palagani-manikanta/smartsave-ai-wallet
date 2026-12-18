@@ -94,37 +94,33 @@ def extract_fields(text: str, default_amount: Optional[float] = None) -> Dict[st
             fields["date"] = match.group(0)
             break
 
-    # Look for primary total keys first
-    money = r'(\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d+\.\d{2})'
-    amount_match = re.search(
-        r'\b(?:total due|total|amount due|due|payment|charge)[:\s]*(?:rs\.?|inr|usd)?\s*[$\u20b9]?\s*' + money,
-        text,
-        re.IGNORECASE
-    )
-    if not amount_match:
-        # Fallback to secondary subtotal/amount keys
-        amount_match = re.search(
-            r'\b(?:subtotal|amount)[:\s]*\$?\s*(\d+\.\d{2})',
-            text,
-            re.IGNORECASE
-        )
-
-    if amount_match:
-        fields["amount"] = f"{float(amount_match.group(1).replace(',', '')):.2f}"
-    else:
-        # Fallback to search general floats in text
-        floats = re.findall(r'\b\d+\.\d{2}\b', text)
-        if floats:
-            # Usually the total is the largest amount on the receipt
-            try:
-                max_float = max(float(f) for f in floats)
-                fields["amount"] = f"{max_float:.2f}"
-            except ValueError:
-                pass
-        elif default_amount:
-            fields["amount"] = f"{default_amount:.2f}"
+    amount = find_amount(text)
+    if amount is not None:
+        fields["amount"] = amount
+    elif default_amount:
+        fields["amount"] = f"{default_amount:.2f}"
 
     return fields
+
+
+def find_amount(text: str) -> Optional[str]:
+    """Return the bill total as a "0.00" string, or None if no amount is printed on it."""
+    if not text:
+        return None
+    money = r'(\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d+\.\d{2})'
+    # Primary total keys first, then subtotal/amount.
+    match = re.search(
+        r'\b(?:total due|total|amount due|due|payment|charge)[:\s]*(?:rs\.?|inr|usd)?\s*[$\u20b9]?\s*' + money,
+        text,
+        re.IGNORECASE,
+    ) or re.search(r'\b(?:subtotal|amount)[:\s]*\$?\s*(\d+\.\d{2})', text, re.IGNORECASE)
+    if match:
+        return f"{float(match.group(1).replace(',', '')):.2f}"
+    # Otherwise the largest money-looking number is usually the total.
+    floats = re.findall(r'\b\d+\.\d{2}\b', text)
+    if floats:
+        return f"{max(float(f) for f in floats):.2f}"
+    return None
 
 # ── Unified Document Reader ───────────────────────────────────────
 
@@ -172,6 +168,7 @@ def process_file_path(file_path: str, default_amount: Optional[float] = None, or
             "confidence": 0.0,
             "pages": pages_count,
             "fields": extract_fields("", default_amount),
+            "amountFound": False,
             "error": "No readable text found in the document.",
         }
 
@@ -182,6 +179,8 @@ def process_file_path(file_path: str, default_amount: Optional[float] = None, or
         "confidence": 0.9,
         "pages": pages_count,
         "fields": extract_fields(raw_text, default_amount),
+        # False means fields.amount is only the default the caller passed in.
+        "amountFound": find_amount(raw_text) is not None,
     }
 
 # ── HTTP API ──────────────────────────────────────────────────────
