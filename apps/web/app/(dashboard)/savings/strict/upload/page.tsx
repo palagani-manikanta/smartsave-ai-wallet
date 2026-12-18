@@ -61,7 +61,7 @@ export default function DocumentUploadPage() {
           {result.ocr.fields?.amount && result.ocr.fields.amount !== "0.00" && (
             <Row label="Amount on document" value={formatCurrency(Number(result.ocr.fields.amount))} />
           )}
-          <Row label="Checked by" value={result.model === "heuristic-fallback" ? "Keyword rules" : result.model} />
+          <Row label="Checked by" value={checkedBy(result.model)} />
           <div className="px-4 py-3">
             <dt className="text-text-tertiary">Reason</dt>
             <dd className="mt-1 text-text-primary leading-relaxed">{result.reasoning}</dd>
@@ -148,9 +148,12 @@ export default function DocumentUploadPage() {
         onChange={(e) => pick(e.target.files?.[0])}
       />
 
-      <p className="text-xs text-text-tertiary">
-        No bill at hand? The <code>demo/</code> folder in the repository has sample bills, for example{" "}
-        <code>hospital_bill.png.txt</code> (approved) and <code>gaming_invoice.png.txt</code> (blocked).
+      <p className="text-xs text-text-tertiary leading-relaxed">
+        The bill total must be at least {formatCurrency(request.amount)}, and each bill can be used for one withdrawal
+        only. No bill at hand? The <code>demo/</code> folder in the repository has samples:{" "}
+        <code>hospital_bill.png.txt</code> ($750.00), <code>rent_receipt.png.txt</code> ($1,200.00) and{" "}
+        <code>electricity_bill.png.txt</code> ($145.20) are essential; <code>gaming_invoice.png.txt</code> and{" "}
+        <code>shopping_receipt.png.txt</code> are refused.
       </p>
 
       {error && (
@@ -184,6 +187,12 @@ export default function DocumentUploadPage() {
       </div>
     </div>
   );
+}
+
+function checkedBy(model: string) {
+  if (model === "heuristic-fallback") return "Keyword rules";
+  if (model === "none") return "Amount and text checks";
+  return model;
 }
 
 function Row({ label, value }: { label: string; value: string }) {

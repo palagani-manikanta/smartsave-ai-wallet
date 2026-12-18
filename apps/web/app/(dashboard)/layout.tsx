@@ -6,6 +6,7 @@ import { TopBar } from "@/components/layout/TopBar";
 import { BottomNavigation } from "@/components/layout/BottomNavigation";
 import { useSmartSaveStore } from "@/store/use-smartsave-store";
 import { IS_DEMO } from "@/lib/demo";
+import { DemoBanner } from "@/components/auth/DemoBanner";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const status = useSmartSaveStore((s) => s.status);
@@ -52,11 +53,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <TopBar totalBalance={total} notificationCount={unread} userName={firstName} avatarUrl={avatarUrl} />
 
       <div className="pt-top-bar min-h-dvh" style={{ paddingBottom: "calc(72px + env(safe-area-inset-bottom))" }}>
-        {IS_DEMO && (
-          <p className="mx-4 mt-3 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-text-secondary">
-            Demo mode: pretend money, shared demo account.
-          </p>
-        )}
+        {IS_DEMO && <DemoBanner />}
         {children}
       </div>
 

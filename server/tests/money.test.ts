@@ -308,6 +308,7 @@ describe("bill total and document reuse", () => {
     const again = await upload(second);
     expect(again.status).toBe(409);
     expect(again.body.message).toContain("already used");
+    expect(again.body.code).toBe("DOCUMENT_ALREADY_USED");
     expect(await statusOf(second)).toBe("PENDING_VERIFICATION");
     expect(transferCalls()).toHaveLength(1);
 

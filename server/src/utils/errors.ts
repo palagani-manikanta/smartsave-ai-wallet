@@ -3,6 +3,8 @@
 export class AppError extends Error {
   public readonly statusCode: number;
   public readonly isOperational: boolean;
+  /** Optional machine-readable code, sent to the client as `code`. */
+  public code?: string;
 
   constructor(message: string, statusCode: number, isOperational = true) {
     super(message);
@@ -41,8 +43,9 @@ export class ForbiddenError extends AppError {
 }
 
 export class ConflictError extends AppError {
-  constructor(message = "Conflict occurred") {
+  constructor(message = "Conflict occurred", code?: string) {
     super(message, 409);
+    this.code = code;
   }
 }
 

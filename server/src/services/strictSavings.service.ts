@@ -27,6 +27,9 @@ const cents = (n: number) => Math.round(n * 100);
 
 type Decision = Pick<AiResult, "category" | "confidence" | "reason">;
 
+/** Error code sent when a bill already backs another withdrawal. The request stays open. */
+export const DOCUMENT_ALREADY_USED = "DOCUMENT_ALREADY_USED";
+
 /** Category stored on withdrawals made after the lock end date. */
 const LOCK_ENDED = "Lock ended";
 
@@ -196,7 +199,10 @@ export class StrictSavingsService {
     } catch (err) {
       // The partial unique index on (userId, documentHash) for VERIFYING/APPROVED rows.
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-        throw new ConflictError("This document was already used for another withdrawal. Please upload a different bill.");
+        throw new ConflictError(
+          "This document was already used for another withdrawal. Please upload a different bill.",
+          DOCUMENT_ALREADY_USED
+        );
       }
       throw err;
     }
