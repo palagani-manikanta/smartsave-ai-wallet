@@ -1,7 +1,5 @@
-// ═══════════════════════════════════════════════════════════════════
-// SMARTSAVE AI WALLET — ANIMATION LIBRARY
-// All Framer Motion variants used across the application
-// ═══════════════════════════════════════════════════════════════════
+// Framer Motion variants. Entry animations are kept short and use opacity
+// only: content should appear, not slide or bounce in.
 
 import { type Variants, type Transition } from "framer-motion";
 
@@ -48,17 +46,9 @@ export const transitions = {
 // ── Page Transitions ──────────────────────────────────────────────
 
 export const pageVariants: Variants = {
-  initial: { opacity: 0, y: 16 },
-  animate: {
-    opacity: 1,
-    y: 0,
-    transition: { ...transitions.smooth, duration: 0.22 },
-  },
-  exit: {
-    opacity: 0,
-    y: -12,
-    transition: { ...transitions.snappy },
-  },
+  initial: { opacity: 0 },
+  animate: { opacity: 1, transition: transitions.snappy },
+  exit: { opacity: 0, transition: transitions.snappy },
 };
 
 export const pageSlideVariants: Variants = {
@@ -70,13 +60,8 @@ export const pageSlideVariants: Variants = {
 // ── Card Animations ───────────────────────────────────────────────
 
 export const cardVariants: Variants = {
-  initial: { opacity: 0, y: 24, scale: 0.97 },
-  animate: {
-    opacity: 1,
-    y: 0,
-    scale: 1,
-    transition: transitions.expoOut,
-  },
+  initial: { opacity: 0 },
+  animate: { opacity: 1, transition: transitions.snappy },
 };
 
 export const cardHoverVariants: Variants = {
@@ -93,12 +78,7 @@ export const cardHoverVariants: Variants = {
 
 export const staggerContainer: Variants = {
   initial: {},
-  animate: {
-    transition: {
-      staggerChildren: 0.06,
-      delayChildren: 0.05,
-    },
-  },
+  animate: {},
 };
 
 export const staggerFastContainer: Variants = {
@@ -112,12 +92,8 @@ export const staggerFastContainer: Variants = {
 };
 
 export const staggerItem: Variants = {
-  initial: { opacity: 0, y: 12 },
-  animate: {
-    opacity: 1,
-    y: 0,
-    transition: transitions.smooth,
-  },
+  initial: { opacity: 0 },
+  animate: { opacity: 1, transition: transitions.snappy },
 };
 
 export const staggerItemLeft: Variants = {
@@ -132,18 +108,8 @@ export const staggerItemLeft: Variants = {
 // ── Balance / Number ──────────────────────────────────────────────
 
 export const balanceRevealVariants: Variants = {
-  hidden: {
-    opacity: 0,
-    filter: "blur(10px)",
-    scale: 0.95,
-    transition: transitions.smooth,
-  },
-  visible: {
-    opacity: 1,
-    filter: "blur(0px)",
-    scale: 1,
-    transition: transitions.smooth,
-  },
+  hidden: { opacity: 0, transition: transitions.snappy },
+  visible: { opacity: 1, transition: transitions.snappy },
 };
 
 // ── Buttons ───────────────────────────────────────────────────────
@@ -354,10 +320,6 @@ export const insightVariants: Variants = {
 // ── Scroll-triggered fade ─────────────────────────────────────────
 
 export const fadeInUpVariants: Variants = {
-  offscreen: { opacity: 0, y: 24 },
-  onscreen: {
-    opacity: 1,
-    y: 0,
-    transition: { ...transitions.expoOut, duration: 0.4 },
-  },
+  offscreen: { opacity: 0 },
+  onscreen: { opacity: 1, transition: transitions.snappy },
 };
