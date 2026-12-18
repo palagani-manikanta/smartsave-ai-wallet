@@ -97,7 +97,7 @@ Continued on `claude/smartsave-fix` from commit baa1a17 (CI was green).
 
 ### Next steps (in order)
 
-1. Check CI is green for tonight's push (new migration, google-genai).
+1. Keep CI green (all 5 jobs passed on commit 4e6f501, including Docker Compose end to end).
 2. Test real Clerk sign-in with test keys.
 3. UI pass on Home, Wallet, Settings, Profile.
 4. Group the two rows of an internal transfer in history.
