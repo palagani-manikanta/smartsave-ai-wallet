@@ -16,7 +16,8 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
-page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+// The reused-bill step expects one 409 from the API; the browser logs it as an error.
+page.on("console", (m) => m.type() === "error" && !/status of 409/.test(m.text()) && errors.push(m.text()));
 
 const step = async (name, fn) => {
   await fn();
@@ -37,30 +38,69 @@ await step("02-home", async () => {
   await page.getByText("Total Net Worth").waitFor();
 });
 
-await step("03-strict-deposit", async () => {
+await step("03-reset-demo", async () => {
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Reset demo" }).click();
+  await page.getByText("Reset done.").waitFor();
+});
+
+await step("04-strict-deposit", async () => {
   await page.goto(WEB + "/savings/strict");
-  await page.getByText(/Lock|Deposit|Add/i).first().waitFor();
+  await page.getByRole("button", { name: "Deposit" }).click();
+  await page.getByRole("dialog").locator("input").fill("300");
+  await page.getByRole("button", { name: "Add money" }).click();
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await page.getByText("$300.00").first().waitFor();
 });
 
-await step("04-withdraw", async () => {
+const startWithdrawal = async (amount) => {
   await page.goto(WEB + "/savings/strict/withdraw");
-  await page.locator("input").first().fill("1");
-  await page.getByRole("button", { name: /continue|withdraw|verify|request/i }).last().click();
+  await page.locator("input").first().fill(String(amount));
+  await page.getByRole("button", { name: "Continue" }).click();
   await page.waitForURL(/\/savings\/strict\/upload/);
-});
-
-await step("05-upload", async () => {
-  await page.locator('input[type="file"]').setInputFiles(path.join(demoDir, "hospital_bill.png.txt"));
+};
+const uploadBill = async (name) => {
+  await page.locator('input[type="file"]').setInputFiles(path.join(demoDir, name));
   await page.getByRole("button", { name: "Check document" }).click();
-  await page.getByText(/Withdrawal approved|Withdrawal blocked|Not enough/).first().waitFor({ timeout: 30000 });
+};
+
+await step("05-withdraw-approved", async () => {
+  await startWithdrawal(120);
+  await uploadBill("hospital_bill.png.txt");
+  await page.getByText("Withdrawal approved").waitFor({ timeout: 30000 });
 });
 
-await step("06-history", async () => {
+await step("06-reused-bill-refused", async () => {
+  await startWithdrawal(20);
+  await uploadBill("hospital_bill.png.txt");
+  await page.getByRole("alert").getByText(/already used/).waitFor({ timeout: 30000 });
+  // The request stays open, so another bill can be used.
+  await uploadBill("rent_receipt.png.txt");
+  await page.getByText("Withdrawal approved").waitFor({ timeout: 30000 });
+});
+
+await step("07-non-essential-blocked", async () => {
+  await startWithdrawal(10);
+  await uploadBill("gaming_invoice.png.txt");
+  await page.getByText("Withdrawal blocked").waitFor({ timeout: 30000 });
+});
+
+await step("08-strict-balance", async () => {
+  await page.goto(WEB + "/savings/strict");
+  await page.getByText("$160.00").first().waitFor();
+});
+
+await step("09-savings", async () => {
+  await page.goto(WEB + "/savings");
+  await page.getByText("Total in savings").waitFor();
+});
+
+await step("10-history", async () => {
   await page.goto(WEB + "/history");
   await page.waitForLoadState("networkidle");
 });
 
-await step("07-notifications", async () => {
+await step("11-notifications", async () => {
   await page.goto(WEB + "/notifications");
   await page.waitForLoadState("networkidle");
 });

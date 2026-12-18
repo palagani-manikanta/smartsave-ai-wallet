@@ -18,9 +18,18 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatCurrency, formatDate } from "@/lib/format";
-import type { Transaction } from "@/types";
+import type { Transaction, TransactionType } from "@/types";
+
+const TYPE_LABELS: Record<TransactionType, string> = {
+  SEND: "Sent",
+  RECEIVE: "Received",
+  DEPOSIT: "Added money",
+  WITHDRAWAL: "Withdrawal",
+  TRANSFER_IN: "Transfer in",
+  TRANSFER_OUT: "Transfer out",
+  AUTO_TRANSFER: "Automatic transfer",
+};
 import { staggerItem } from "@/lib/animations";
-import { Badge } from "./Typography";
 
 // ── Icon Map ──────────────────────────────────────────────────────
 
@@ -104,7 +113,7 @@ export function TransactionItem({ transaction, onClick }: TransactionItemProps) 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5">
           <p className="text-sm font-semibold text-text-primary truncate">
-            {counterpartyName ?? type}
+            {counterpartyName ?? (isFailed && type === "WITHDRAWAL" ? "Withdrawal blocked" : TYPE_LABELS[type] ?? type)}
           </p>
           {isApproved && (
             <CheckCircle2 size={12} className="text-success flex-shrink-0" />
@@ -189,14 +198,6 @@ export function TransactionList({
         )}
       </div>
 
-      {/* Classification Legend */}
-      {items.some((t) => t.classification) && (
-        <div className="flex items-center gap-2 px-4 pt-2">
-          <Badge variant="success">Essential</Badge>
-          <Badge variant="error">Blocked</Badge>
-          <span className="text-2xs text-text-tertiary">document checked</span>
-        </div>
-      )}
     </div>
   );
 }

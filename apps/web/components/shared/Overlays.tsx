@@ -18,6 +18,7 @@ interface ModalProps {
 }
 
 export function Modal({ isOpen, onClose, title, description, children, className }: ModalProps) {
+  const titleId = React.useId();
   // Close on Escape
   React.useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -48,8 +49,11 @@ export function Modal({ isOpen, onClose, title, description, children, className
               initial="initial"
               animate="animate"
               exit="exit"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={title ? titleId : undefined}
               className={cn(
-                "w-full max-w-sm rounded-3xl overflow-hidden",
+                "w-full max-w-sm rounded-2xl overflow-hidden",
                 "bg-bg-surface border border-border-subtle",
                 "shadow-2xl",
                 className
@@ -60,7 +64,7 @@ export function Modal({ isOpen, onClose, title, description, children, className
                 <div className="px-6 pt-6 pb-4 flex items-start justify-between">
                   <div>
                     {title && (
-                      <h2 className="text-lg font-semibold text-text-primary">{title}</h2>
+                      <h2 id={titleId} className="text-lg font-semibold text-text-primary">{title}</h2>
                     )}
                     {description && (
                       <p className="text-sm text-text-secondary mt-1">{description}</p>
