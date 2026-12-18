@@ -387,3 +387,22 @@ describe("lock end date", () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe("demo reset", () => {
+  it("puts the demo user back to the starting state", async () => {
+    const id = await startWithdrawal(100);
+    await upload(id);
+    await prisma.wallet.update({ where: { userId: DEMO }, data: { balance: 3 } });
+
+    const res = await request(app).post("/api/v1/demo/reset").set(auth);
+    expect(res.status).toBe(200);
+    expect(Number(res.body.data.profile.wallet.balance)).toBe(1000);
+    expect(Number(res.body.data.profile.strictSavings.balance)).toBe(0);
+    expect(await prisma.verificationRequest.count({ where: { userId: DEMO } })).toBe(0);
+    expect(await prisma.transaction.count({ where: { userId: DEMO } })).toBe(0);
+  });
+
+  it("needs a token", async () => {
+    expect((await request(app).post("/api/v1/demo/reset")).status).toBe(401);
+  });
+});

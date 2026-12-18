@@ -433,7 +433,7 @@
     },
     "/api/v1/strict-savings/withdraw": {
       "post": {
-        "summary": "Start a strict withdrawal. Returns requestId; a document is always required.",
+        "summary": "Start a strict withdrawal. While the lock runs, returns PENDING_VERIFICATION and a requestId (upload a document next). After the lock end date, pays out at once and returns APPROVED.",
         "tags": [
           "Strict savings"
         ],
@@ -446,6 +446,9 @@
           },
           "401": {
             "description": "Not signed in"
+          },
+          "409": {
+            "description": "Not enough money in strict savings"
           }
         },
         "requestBody": {
@@ -476,7 +479,7 @@
     },
     "/api/v1/strict-savings/upload": {
       "post": {
-        "summary": "Upload a bill for a pending request. The server reads it (OCR), classifies it (AI) and approves or rejects. 409 if the request is expired or already used; 503 if a service is down (no money moves).",
+        "summary": "Upload a bill for a pending request. The server reads it (OCR), classifies it (AI) and approves or rejects. 409 if the request is expired or already used; 503 if a service is down (no money moves). Refused if the bill shows no total, the total is less than the amount, or the same file already backs another withdrawal (409).",
         "tags": [
           "Strict savings"
         ],
@@ -702,6 +705,26 @@
           },
           "401": {
             "description": "Not signed in"
+          }
+        }
+      }
+    },
+    "/api/v1/demo/reset": {
+      "post": {
+        "summary": "Demo mode only: reset the shared demo user to its starting balances and an empty history. 404 when demo mode is off.",
+        "tags": [
+          "Demo"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "404": {
+            "description": "Demo mode is off"
           }
         }
       }

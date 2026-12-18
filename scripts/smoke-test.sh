@@ -28,6 +28,8 @@ health=$(curl -sS "$API/health")
 ok "health: all services UP"
 
 call POST /users/sync '{"firstName":"x","lastName":"y","email":"demo@smartsave.local"}' >/dev/null
+# The demo user is shared; start from a clean state so the run is repeatable.
+call POST /demo/reset >/dev/null
 w0=$(balance wallet); n0=$(balance normalSavings); s0=$(balance strictSavings)
 ok "signed in as demo user (wallet $w0, savings $n0, strict $s0)"
 
@@ -70,6 +72,19 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/api/v1/strict-saving
 [ "$code" = 409 ] || fail "second upload gave $code"
 eq "$(balance strictSavings)" "$s1 - 120" "strict after second upload"
 ok "second upload for the same request is refused, no double payout"
+
+# The same bill cannot back a second withdrawal
+rid=$(call POST /strict-savings/withdraw '{"amount":20}' | jq -r .data.requestId)
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/api/v1/strict-savings/upload" -H "$AUTH" -F "requestId=$rid" -F "document=@$DEMO_DIR/hospital_bill.png.txt;type=text/plain")
+[ "$code" = 409 ] || fail "reused bill gave $code"
+eq "$(balance strictSavings)" "$s1 - 120" "strict after reused bill"
+ok "a bill that already paid for a withdrawal is refused"
+
+# A bill whose total is smaller than the amount is rejected (electricity bill is 145.20)
+res=$(curl -sS -X POST "$API/api/v1/strict-savings/upload" -H "$AUTH" -F "requestId=$(call POST /strict-savings/withdraw '{"amount":160}' | jq -r .data.requestId)" -F "document=@$DEMO_DIR/electricity_bill.png.txt;type=text/plain")
+[ "$(jq -r .data.decision <<<"$res")" = "REJECTED" ] || fail "small bill not rejected: $res"
+eq "$(balance strictSavings)" "$s1 - 120" "strict after small bill"
+ok "bill total smaller than the amount: rejected ($(jq -r .data.ai.reason <<<"$res"))"
 
 # Strict withdrawal with a non-essential receipt -> rejected, nothing moves
 rid=$(call POST /strict-savings/withdraw '{"amount":50}' | jq -r .data.requestId)
