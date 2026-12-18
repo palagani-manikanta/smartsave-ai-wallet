@@ -54,6 +54,18 @@ class TestHttpApi(unittest.TestCase):
         body = res.json()
         self.assertTrue(body["success"])
         self.assertEqual(body["fields"]["amount"], "120.50")
+        self.assertTrue(body["amountFound"])
+
+    def test_default_amount_is_flagged_as_not_found(self):
+        res = client.post(
+            "/ocr",
+            files={"file": ("note.txt", b"CITY HOSPITAL\nThank you for your visit\n", "text/plain")},
+            data={"default_amount": "300"},
+        )
+        body = res.json()
+        self.assertTrue(body["success"])
+        self.assertEqual(body["fields"]["amount"], "300.00")
+        self.assertFalse(body["amountFound"])
 
     def test_empty_file_is_not_success(self):
         res = client.post("/ocr", files={"file": ("empty.txt", b"   ", "text/plain")})
