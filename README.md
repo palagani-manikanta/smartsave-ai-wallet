@@ -19,12 +19,19 @@ docker compose up --build
 Then open http://localhost:3000 and click **Continue as demo user**.
 
 This runs in **demo mode**: there is one shared demo account that starts with $1,000.
+The **Reset demo** link in the yellow banner puts it back to the start.
 Sample bills to upload are in [`demo/`](demo/):
 
-| File | Result |
-|------|--------|
-| `hospital_bill.png.txt`, `electricity_bill.png.txt`, `rent_receipt.png.txt` | approved |
-| `shopping_receipt.png.txt`, `gaming_invoice.png.txt` | blocked |
+| File | Total on the bill | Result |
+|------|------|--------|
+| `hospital_bill.png.txt` | $750.00 | approved |
+| `rent_receipt.png.txt` | $1,200.00 | approved |
+| `electricity_bill.png.txt` | $145.20 | approved |
+| `shopping_receipt.png.txt` | $599.99 | blocked |
+| `gaming_invoice.png.txt` | $59.99 | blocked |
+
+A bill is only approved if its total is at least the amount you withdraw, and each bill can
+back one withdrawal. Use **Reset demo** to use the same bills again.
 
 You can also upload a real photo or scan (PNG, JPG) or a PDF with a text layer.
 
@@ -35,7 +42,9 @@ Checked end to end with `scripts/smoke-test.sh` (API) and `scripts/ui-smoke.mjs`
 - Sign in (demo mode, or real accounts with Clerk)
 - Wallet, normal savings and strict savings balances
 - Add money to the wallet, move money into and out of normal savings, lock money in strict savings
-- Strict withdrawal: start a request, upload a bill, OCR + classification, approve or block
+- Strict withdrawal while the lock runs: start a request, upload a bill, OCR + classification,
+  approve or block
+- Strict withdrawal after the lock end date: paid out at once, no bill needed
 - History of all transactions, including blocked withdrawals
 - Notifications, mark all as read
 
@@ -45,6 +54,9 @@ Money safety:
 - A strict withdrawal is approved by the server only. The browser cannot approve its own request
 - Uploading twice, or a retry after a timeout, cannot pay out twice (idempotency key)
 - If the OCR, AI or wallet service is down, the API returns an error and no money moves
+- A bill with no total, or a total smaller than the withdrawal, is refused
+- The same file cannot back two withdrawals (a unique index on the file's SHA-256)
+- The lock end date can only be moved later, never earlier
 
 ## How it is built
 
@@ -131,12 +143,15 @@ GitHub Actions runs all of these, plus `docker compose up` with the smoke test, 
 
 - No real bank or card. "Add money" and "Send money" only change numbers in the database.
 - In demo mode everyone shares one account.
-- The keyword rules are simple. They look for words like "hospital" or "rent". A bill for one
-  thing can approve a withdrawal of a different amount; the amount on the bill is shown but
-  not compared with the withdrawal.
+- The keyword rules are simple. They look for words like "hospital" or "rent". The demo bills
+  even say "classified as essential" in their text, so they always pass.
+- The bill total is read with simple patterns ("Total Due", "Amount", or the largest number).
+  A photo that OCR reads badly may be refused for "no total found".
+- The "same bill" check compares exact file bytes. A re-saved or re-photographed copy of a bill
+  is a different file.
 - Scanned PDFs without a text layer are not read; upload them as images instead.
-- The strict savings lock end date and threshold are stored and shown, but withdrawals do not
-  depend on them. Every strict withdrawal needs a bill.
+- The withdrawal threshold is stored but not used. (The original plan let amounts above it skip
+  the check, which would make the lock easy to get around.)
 
 Design notes from the hackathon are in [`docs/blueprint`](docs/blueprint/) and
 [`BLUEPRINT.md`](BLUEPRINT.md). They describe the original plan, not everything in them

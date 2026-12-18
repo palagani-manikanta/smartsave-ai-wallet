@@ -42,31 +42,67 @@ withdrawals, no invented OCR text), but this branch does not contain their commi
   and `.github/workflows/ci.yml` (build, typecheck, tests, compose end to end).
 - **Docs**: honest README, accurate Swagger at `/api-docs`.
 
+## Night 2 (2026-12-19)
+
+Continued on `claude/smartsave-fix` from commit baa1a17 (CI was green).
+
+### Done
+
+- **Bill total check**: OCR now says if a total was really found (`amountFound`). The API
+  refuses a bill with no total, or a total smaller than the withdrawal, without calling the AI.
+- **One bill, one withdrawal**: SHA-256 of each upload is stored. A partial unique index on
+  `(userId, documentHash)` for VERIFYING/APPROVED rows blocks reuse, also for parallel uploads.
+  Migration `20261219010000_document_hash`. The API returns 409 with `code: DOCUMENT_ALREADY_USED`
+  and the request stays open so another bill can be uploaded.
+- **Lock end date**: after it passes, a strict withdrawal is paid out at once with no bill. A
+  failed payout is retried on the same request (same idempotency reference). The end date can
+  only be moved later; before, it could be moved earlier, which would have unlocked the money.
+- **Threshold**: decided to leave it unused (see README). The blueprint's "above threshold skips
+  the check" rule was not added because it defeats the lock.
+- **Demo reset**: `POST /api/v1/demo/reset` (demo mode only) and a Reset demo link in the banner.
+  The smoke tests call it, so they can run again and again.
+- **AI service**: moved from deprecated `google-generativeai` to `google-genai`. Gemini path now
+  has tests with a fake client.
+- **UI**: fixed a real bug: Tailwind v4 never read `tailwind.config.ts`, so `z-modal`, `z-nav`,
+  `text-2xs` and `text-3xs` did not exist and the deposit modal was covered by the strict card.
+  Savings pages rewritten plainly; removed fake "2.4% APY", hard-coded $10,000 goal, "AI Shield"
+  badges, decorative circles and glows (the gradients were invalid CSS anyway); entry
+  animations are short fades; history shows readable labels; modal has `role="dialog"`.
+- Deleted unused `AIComponents.tsx` and `PageWrapper.tsx`.
+
+### Tested tonight
+
+- API tests: 41 passed (10 new for bill total, reuse, lock end date, end date rules; 2 for reset).
+- Python: OCR 10, AI 12, wallet 11 passed.
+- Typecheck web and API; `next build` (demo mode) and API build pass.
+- Ran all 5 services on this machine with a local PostgreSQL 16:
+  `scripts/smoke-test.sh` 14/14 checks, run twice in a row; `scripts/ui-smoke.mjs` 11 steps
+  passed in Chromium. Lock-ended withdrawal and end-date rules also checked with curl.
+- Docker: the daemon ran, but image builds here fail because Alpine's package mirror is behind
+  this sandbox's TLS proxy. Not a repo problem; the CI compose job is the check for Docker.
+
 ### Still broken or not done
 
+- Real Clerk sign-in was not tested end to end (no Clerk keys). Demo mode was tested.
+- Gemini was not called for real (no key). The new client code is tested with a fake.
 - `start-dev.ps1` (Windows) was not changed or tested.
-- Real Clerk sign-in was not tested end to end (no Clerk keys in this run). The code path
-  builds; demo mode was tested.
-- Gemini path was not tested (no key). The keyword fallback was tested.
-- The amount on the bill is not compared with the withdrawal amount.
-- Strict savings lock end date and threshold do not affect withdrawals.
 - Scanned PDFs (no text layer) are not OCR'd.
-- `google-generativeai` is deprecated upstream; should move to `google-genai`.
+- OCR confidence is a fixed 0.9 placeholder.
+- History shows both sides of each internal transfer (for example a -$20 and a +$20
+  "Withdrawal"). Correct, but could be grouped.
 - Clerk warns that `createRouteMatcher` in middleware is deprecated.
-- UI: only a first pass. Pages still have a lot of framer-motion entry animations and
-  uppercase labels; Savings and Wallet pages were not reviewed one by one.
+- UI: Home, Wallet, Settings and Profile pages still have some framer-motion use and
+  uppercase section labels. Not reviewed one by one yet.
 - `docs/blueprint` describes the original plan and differs from the code in places.
 
 ### Next steps (in order)
 
-1. Keep CI green (all 5 jobs passed on commit 18543be, including the Docker Compose end-to-end job).
+1. Check CI is green for tonight's push (new migration, google-genai).
 2. Test real Clerk sign-in with test keys.
-3. Compare the bill amount with the withdrawal amount (needs a decision: refuse if the
-   bill is smaller?).
-4. Decide whether the lock end date or threshold should change the withdrawal rule.
-5. Second UI pass page by page; reduce animations.
-6. Move the AI service to `google-genai`; test with a real Gemini key.
-7. Update or test `start-dev.ps1` on Windows.
+3. UI pass on Home, Wallet, Settings, Profile.
+4. Group the two rows of an internal transfer in history.
+5. Real OCR confidence from Tesseract word data; OCR for scanned PDFs.
+6. Update or test `start-dev.ps1` on Windows.
 
 ## Env variables to set for real keys
 
@@ -75,4 +111,4 @@ In `.env` at the repo root (see `.env.example`):
 - `DEMO_MODE=false`, `NEXT_PUBLIC_DEMO_MODE=false`
 - `CLERK_SECRET_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` (new keys, after rotating the leaked ones)
 - `POSTGRES_PASSWORD` (anything strong)
-- Optional: `GEMINI_API_KEY`
+- Optional: `GEMINI_API_KEY` (and `GEMINI_MODEL`, default `gemini-2.5-flash`)
