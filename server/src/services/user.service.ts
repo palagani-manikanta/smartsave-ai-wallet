@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/prisma/client";
-import { ConflictError, NotFoundError } from "@/utils/errors";
+import { ConflictError, NotFoundError, ValidationError } from "@/utils/errors";
 import { DEMO_USER_ID } from "@/config/env";
 
 /** Starting balances for the shared demo user. Real users start at zero. */
@@ -105,8 +105,15 @@ export class UserService {
         if (strict) {
           const update: Prisma.StrictSavingsUpdateInput = {};
           if (withdrawalThreshold !== undefined) update.withdrawalThreshold = withdrawalThreshold;
-          // The lock end date can only be changed while the lock is still running.
-          if (endDate !== undefined && new Date() < strict.endDate) update.endDate = new Date(endDate);
+          // The lock can only be made longer. Moving the end date earlier
+          // (or changing it after the lock ended) would unlock the money
+          // without a document.
+          if (endDate !== undefined) {
+            const next = new Date(endDate);
+            if (new Date() >= strict.endDate) throw new ValidationError("The lock has already ended, so its end date cannot be changed.");
+            if (next <= strict.endDate) throw new ValidationError("The lock end date can only be moved later, not earlier.");
+            update.endDate = next;
+          }
           if (Object.keys(update).length > 0) {
             await tx.strictSavings.update({ where: { userId }, data: update });
           }

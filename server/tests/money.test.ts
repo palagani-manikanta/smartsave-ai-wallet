@@ -31,7 +31,10 @@ beforeEach(async () => {
   await prisma.verificationRequest.deleteMany({ where: { userId: DEMO } });
   await prisma.transaction.deleteMany({ where: { userId: DEMO } });
   await prisma.notification.deleteMany({ where: { userId: DEMO } });
-  await prisma.strictSavings.update({ where: { userId: DEMO }, data: { balance: 500 } });
+  await prisma.strictSavings.update({
+    where: { userId: DEMO },
+    data: { balance: 500, endDate: new Date(Date.now() + 30 * 24 * 3600 * 1000) },
+  });
   await prisma.wallet.update({ where: { userId: DEMO }, data: { balance: 1000 } });
 });
 
@@ -43,13 +46,25 @@ async function startWithdrawal(amount = 100) {
   return res.body.data.requestId as string;
 }
 
-function upload(requestId: string) {
+function upload(requestId: string, content = "CITY HOSPITAL\nTotal Due: 100.00") {
   return request(app)
     .post("/api/v1/strict-savings/upload")
     .set(auth)
     .field("requestId", requestId)
-    .attach("document", Buffer.from("CITY HOSPITAL\nTotal Due: 100.00"), { filename: "bill.txt", contentType: "text/plain" });
+    .attach("document", Buffer.from(content), { filename: "bill.txt", contentType: "text/plain" });
 }
+
+const ocrWith = (amount: string, amountFound = true) => () => ({
+  status: 200,
+  body: {
+    success: true,
+    rawText: `CITY HOSPITAL\nTotal Due: ${amount}`,
+    confidence: 0.9,
+    pages: 1,
+    fields: { merchant: "CITY HOSPITAL", date: "2026-01-01", amount },
+    amountFound,
+  },
+});
 
 const statusOf = async (id: string) => (await prisma.verificationRequest.findUniqueOrThrow({ where: { id } })).status;
 
@@ -255,5 +270,120 @@ describe("strict savings withdrawal", () => {
     expect(none.status).toBe(400);
     const badId = await request(app).post("/api/v1/strict-savings/upload").set(auth).field("requestId", "not-a-uuid");
     expect(badId.status).toBe(400);
+  });
+});
+
+describe("bill total and document reuse", () => {
+  it("refuses a bill whose total is smaller than the withdrawal, without asking the AI", async () => {
+    stub.handlers["/ocr"] = ocrWith("40.00");
+    const id = await startWithdrawal(100);
+    const res = await upload(id);
+    expect(res.body.data.decision).toBe("REJECTED");
+    expect(res.body.data.ai.reason).toContain("less than the amount");
+    expect(stub.calls.some((c) => c.path === "/verify")).toBe(false);
+    expect(transferCalls()).toHaveLength(0);
+  });
+
+  it("refuses a document with no total printed on it", async () => {
+    stub.handlers["/ocr"] = ocrWith("100.00", false);
+    const id = await startWithdrawal(100);
+    const res = await upload(id);
+    expect(res.body.data.decision).toBe("REJECTED");
+    expect(res.body.data.ai.reason).toContain("No total amount");
+    expect(transferCalls()).toHaveLength(0);
+  });
+
+  it("accepts a bill total equal to or larger than the withdrawal", async () => {
+    stub.handlers["/ocr"] = ocrWith("100.00");
+    expect((await upload(await startWithdrawal(100))).body.data.decision).toBe("APPROVED");
+    stub.handlers["/ocr"] = ocrWith("250.00");
+    expect((await upload(await startWithdrawal(100), "other bill")).body.data.decision).toBe("APPROVED");
+  });
+
+  it("one bill cannot pay for two withdrawals", async () => {
+    const first = await startWithdrawal(100);
+    expect((await upload(first)).body.data.decision).toBe("APPROVED");
+
+    const second = await startWithdrawal(100);
+    const again = await upload(second);
+    expect(again.status).toBe(409);
+    expect(again.body.message).toContain("already used");
+    expect(await statusOf(second)).toBe("PENDING_VERIFICATION");
+    expect(transferCalls()).toHaveLength(1);
+
+    // A different bill still works for the second request.
+    expect((await upload(second, "CITY HOSPITAL\nInvoice 2\nTotal Due: 100.00")).body.data.decision).toBe("APPROVED");
+  });
+
+  it("the same bill uploaded to two requests at once is processed only once", async () => {
+    stub.handlers["/ocr"] = () => ({ ...ocrWith("100.00")(), delayMs: 100 });
+    const a = await startWithdrawal(100);
+    const b = await startWithdrawal(100);
+    const results = await Promise.all([upload(a), upload(b)]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(transferCalls()).toHaveLength(1);
+  });
+
+  it("a rejected bill can be uploaded again for another request", async () => {
+    stub.handlers["/verify"] = () => ({
+      status: 200,
+      body: { approved: false, essential: false, category: "Gaming", confidence: 0.9, reason: "Video games", model: "stub" },
+    });
+    expect((await upload(await startWithdrawal(100))).body.data.decision).toBe("REJECTED");
+    expect((await upload(await startWithdrawal(100))).status).toBe(200);
+  });
+});
+
+describe("lock end date", () => {
+  const endLock = () =>
+    prisma.strictSavings.update({ where: { userId: DEMO }, data: { endDate: new Date(Date.now() - 1000) } });
+
+  it("after the lock ends, a withdrawal is paid out without a document", async () => {
+    await endLock();
+    const res = await request(app).post("/api/v1/strict-savings/withdraw").set(auth).send({ amount: 100 });
+    expect(res.status).toBe(200);
+    expect(res.body.data.status).toBe("APPROVED");
+    const id = res.body.data.requestId;
+    expect(transferCalls()).toEqual([
+      expect.objectContaining({ amount: "100.00", from: "STRICT_SAVINGS", to: "MAIN_WALLET", reference: `strict-withdrawal:${id}` }),
+    ]);
+    expect(await statusOf(id)).toBe("APPROVED");
+    expect(stub.calls.some((c) => c.path === "/ocr")).toBe(false);
+  });
+
+  it("if the payout fails after the lock ends, the retry reuses the same reference", async () => {
+    await endLock();
+    stub.handlers["/transfer"] = () => ({ status: 503, body: { detail: "down" } });
+    const first = await request(app).post("/api/v1/strict-savings/withdraw").set(auth).send({ amount: 100 });
+    expect(first.status).toBe(503);
+
+    stub.handlers["/transfer"] = defaultHandlers()["/transfer"]!;
+    const second = await request(app).post("/api/v1/strict-savings/withdraw").set(auth).send({ amount: 100 });
+    expect(second.body.data.status).toBe("APPROVED");
+    expect(new Set(transferCalls().map((c) => c.reference)).size).toBe(1);
+    expect(await prisma.verificationRequest.count({ where: { userId: DEMO } })).toBe(1);
+  });
+
+  it("the end date can be moved later but not earlier", async () => {
+    const account = await prisma.strictSavings.findUniqueOrThrow({ where: { userId: DEMO } });
+    const earlier = new Date(account.endDate.getTime() - 24 * 3600 * 1000).toISOString();
+    const later = new Date(account.endDate.getTime() + 24 * 3600 * 1000).toISOString();
+
+    const bad = await request(app).put("/api/v1/users/settings").set(auth).send({ endDate: earlier });
+    expect(bad.status).toBe(400);
+    expect((await prisma.strictSavings.findUniqueOrThrow({ where: { userId: DEMO } })).endDate).toEqual(account.endDate);
+
+    const ok = await request(app).put("/api/v1/users/settings").set(auth).send({ endDate: later });
+    expect(ok.status).toBe(200);
+    expect((await prisma.strictSavings.findUniqueOrThrow({ where: { userId: DEMO } })).endDate.toISOString()).toBe(later);
+  });
+
+  it("after the lock ends, the end date cannot be changed", async () => {
+    await endLock();
+    const res = await request(app)
+      .put("/api/v1/users/settings")
+      .set(auth)
+      .send({ endDate: new Date(Date.now() + 86400000).toISOString() });
+    expect(res.status).toBe(400);
   });
 });

@@ -126,6 +126,9 @@ model VerificationRequest {
   documentName   String?
   documentSize   Int?
   mimeType       String?
+  /// SHA-256 of the uploaded file. A partial unique index (see migration
+  /// 20261219010000_document_hash) stops one bill paying for two withdrawals.
+  documentHash   String?
   expiresAt      DateTime
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
