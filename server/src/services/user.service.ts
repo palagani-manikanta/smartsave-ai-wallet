@@ -74,6 +74,26 @@ export class UserService {
     }
   }
 
+  /** Demo mode only: reset the shared demo user to its starting balances and an empty history. */
+  public static async resetDemoUser() {
+    const id = DEMO_USER_ID;
+    const endDate = new Date();
+    endDate.setDate(endDate.getDate() + 30);
+    await UserService.syncUser(id, { firstName: "Demo", lastName: "User", email: "demo@smartsave.local" });
+    await prisma.$transaction([
+      prisma.verificationRequest.deleteMany({ where: { userId: id } }),
+      prisma.transaction.deleteMany({ where: { userId: id } }),
+      prisma.notification.deleteMany({ where: { userId: id } }),
+      prisma.wallet.update({ where: { userId: id }, data: { balance: DEMO_START.wallet } }),
+      prisma.normalSavings.update({ where: { userId: id }, data: { balance: DEMO_START.normalSavings } }),
+      prisma.strictSavings.update({
+        where: { userId: id },
+        data: { balance: DEMO_START.strictSavings, totalSaved: 0, startDate: new Date(), endDate },
+      }),
+    ]);
+    return UserService.getUserProfile(id);
+  }
+
   public static async getUserProfile(id: string) {
     const user = await prisma.user.findUnique({ where: { id }, include: profileInclude });
     if (!user) throw new NotFoundError("User profile not found");
