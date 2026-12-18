@@ -113,6 +113,27 @@
 }
 
 /* ── Base Customizations ─────────────────────────────────────── */
+/* Tailwind v4 does not read tailwind.config.ts (no @config), so these
+   names used in the markup never existed. Without z-modal the modal sat
+   under the account cards and could not be clicked. */
+@utility z-nav {
+  z-index: 50;
+}
+@utility z-modal {
+  z-index: 100;
+}
+@utility z-toast {
+  z-index: 200;
+}
+@utility text-2xs {
+  font-size: 0.6875rem;
+  line-height: 1rem;
+}
+@utility text-3xs {
+  font-size: 0.625rem;
+  line-height: 0.875rem;
+}
+
 @layer base {
   :root,
   [data-theme="dark"] {
