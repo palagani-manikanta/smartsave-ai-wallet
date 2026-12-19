@@ -29,11 +29,16 @@ Sample bills to upload are in [`demo/`](demo/):
 | `electricity_bill.png.txt` | $145.20 | approved |
 | `shopping_receipt.png.txt` | $599.99 | blocked |
 | `gaming_invoice.png.txt` | $59.99 | blocked |
+| `pharmacy_receipt.png` | $20.20 | approved (read by Tesseract OCR) |
+| `concert_ticket_scan.pdf` | $194.50 | blocked (scanned PDF, read by Tesseract OCR) |
+
+The `.txt` bills are read as plain text. The PNG and the scanned PDF go through real OCR;
+they are made by `scripts/make-demo-receipts.py`.
 
 A bill is only approved if its total is at least the amount you withdraw, and each bill can
 back one withdrawal. Use **Reset demo** to use the same bills again.
 
-You can also upload a real photo or scan (PNG, JPG) or a PDF with a text layer.
+You can also upload your own photo or scan (PNG, JPG) or a PDF, with or without a text layer.
 
 ## What works
 
@@ -45,7 +50,8 @@ Checked end to end with `scripts/smoke-test.sh` (API) and `scripts/ui-smoke.mjs`
 - Strict withdrawal while the lock runs: start a request, upload a bill, OCR + classification,
   approve or block
 - Strict withdrawal after the lock end date: paid out at once, no bill needed
-- History of all transactions, including blocked withdrawals
+- History of all transactions, including blocked withdrawals. A move between two of your
+  own accounts shows as one line
 - Notifications, mark all as read
 
 Money safety:
@@ -103,6 +109,7 @@ Without a `.env`, Compose uses demo mode and a local database password.
 | `RATE_LIMIT_PER_15_MIN` | API | Requests per IP per 15 minutes. Default 600 |
 | `API_PROXY_URL` | web (build time) | Where Next.js forwards `/api/v1`. Default `http://localhost:5000` |
 | `TESSERACT_CMD` | OCR service | Path to `tesseract.exe` on Windows if it is not on PATH |
+| `OCR_MAX_PDF_PAGES` | OCR service | Pages of a scanned PDF to OCR. Default 5 |
 
 ### Use real accounts (Clerk) and Gemini
 
@@ -124,8 +131,8 @@ for s in ocr-server ai-server wallet-server; do pip install -r mcp/$s/requiremen
 ./start-dev.sh                   # Linux / macOS
 ```
 
-On Windows, `start-dev.ps1` opens one window per service. Each service reads its own env
-file (`server/.env`, `apps/web/.env.local`, `mcp/<service>/.env`).
+On Windows, `start-dev.ps1` does the same steps and opens one window per service. It has
+not been tested on a Windows machine yet.
 
 ## Tests
 
@@ -143,13 +150,16 @@ GitHub Actions runs all of these, plus `docker compose up` with the smoke test, 
 
 - No real bank or card. "Add money" and "Send money" only change numbers in the database.
 - In demo mode everyone shares one account.
-- The keyword rules are simple. They look for words like "hospital" or "rent". The demo bills
-  even say "classified as essential" in their text, so they always pass.
+- Without Gemini, the keyword rules are simple. They score words like "hospital", "rent" or
+  "concert" and pick the strongest category; a tie is refused. The `.txt` demo bills even say
+  "classified as essential" in their text. Common receipt words such as "fee", "tax" or "VISA"
+  do not count.
 - The bill total is read with simple patterns ("Total Due", "Amount", or the largest number).
   A photo that OCR reads badly may be refused for "no total found".
 - The "same bill" check compares exact file bytes. A re-saved or re-photographed copy of a bill
   is a different file.
-- Scanned PDFs without a text layer are not read; upload them as images instead.
+- For scanned PDFs only the first 5 pages are read (`OCR_MAX_PDF_PAGES`).
+- OCR confidence is reported but does not change the decision on its own.
 - The withdrawal threshold is stored but not used. (The original plan let amounts above it skip
   the check, which would make the lock easy to get around.)
 
