@@ -94,27 +94,6 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 
 Button.displayName = "Button";
 
-// ── Icon Button (standalone) ──────────────────────────────────────
-
-interface IconButtonProps extends Omit<ButtonProps, "leftIcon" | "rightIcon"> {
-  icon: React.ReactNode;
-  label: string;
-}
-
-export function IconButton({ icon, label, className, variant = "ghost", size = "icon", ...props }: IconButtonProps) {
-  return (
-    <Button
-      variant={variant}
-      size={size}
-      className={cn("flex-shrink-0", className)}
-      aria-label={label}
-      {...props}
-    >
-      {icon}
-    </Button>
-  );
-}
-
 // ── Action Button (for wallet actions) ───────────────────────────
 
 interface ActionButtonProps {
