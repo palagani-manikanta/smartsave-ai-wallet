@@ -15,10 +15,68 @@ import {
   HeartPulse,
   XCircle,
   CheckCircle2,
+  ArrowLeftRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatCurrency, formatDate } from "@/lib/format";
-import type { Transaction, TransactionType } from "@/types";
+import type { Transaction, TransactionType, WalletType } from "@/types";
+
+const ACCOUNT_LABELS: Record<WalletType, string> = {
+  MAIN: "Wallet",
+  SAVINGS: "Savings",
+  STRICT: "Strict savings",
+};
+
+type ListEntry =
+  | { kind: "single"; txn: Transaction }
+  | { kind: "move"; out: Transaction; in: Transaction };
+
+/**
+ * A move between the user's own accounts is stored as two rows (money out of
+ * one, into the other). When both rows are in the list, show them as one line.
+ */
+export function combineMoves(transactions: Transaction[]): ListEntry[] {
+  const legs = new Map<string, Transaction[]>();
+  for (const t of transactions) {
+    if (t.transferId) legs.set(t.transferId, [...(legs.get(t.transferId) ?? []), t]);
+  }
+  const entries: ListEntry[] = [];
+  const done = new Set<string>();
+  for (const t of transactions) {
+    const pair = t.transferId ? legs.get(t.transferId) : undefined;
+    if (!pair || pair.length !== 2) {
+      entries.push({ kind: "single", txn: t });
+      continue;
+    }
+    if (done.has(t.transferId!)) continue;
+    done.add(t.transferId!);
+    const out = pair.find((p) => p.direction === "DEBIT");
+    const into = pair.find((p) => p.direction === "CREDIT");
+    if (out && into) entries.push({ kind: "move", out, in: into });
+    else pair.forEach((p) => entries.push({ kind: "single", txn: p }));
+  }
+  return entries;
+}
+
+function MoveItem({ out, into }: { out: Transaction; into: Transaction }) {
+  return (
+    <div className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl">
+      <div className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 bg-bg-overlay text-text-secondary">
+        <ArrowLeftRight size={16} strokeWidth={2} />
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="text-sm font-semibold text-text-primary truncate">
+          {ACCOUNT_LABELS[out.walletType]} to {ACCOUNT_LABELS[into.walletType].toLowerCase()}
+        </p>
+        <p className="text-xs text-text-tertiary truncate">{out.description ?? "Moved between your accounts"}</p>
+      </div>
+      <div className="text-right flex-shrink-0">
+        <p className="text-sm font-bold number-font text-text-primary">{formatCurrency(out.amount, { currency: out.currency })}</p>
+        <p className="text-2xs text-text-tertiary">{formatDate(out.createdAt, "relative")}</p>
+      </div>
+    </div>
+  );
+}
 
 const TYPE_LABELS: Record<TransactionType, string> = {
   SEND: "Sent",
@@ -157,7 +215,8 @@ export function TransactionList({
   isLoading = false,
   className,
 }: TransactionListProps) {
-  const items = limit ? transactions.slice(0, limit) : transactions;
+  const entries = combineMoves(transactions);
+  const items = limit ? entries.slice(0, limit) : entries;
 
   return (
     <div className={cn("flex flex-col", className)}>
@@ -192,9 +251,13 @@ export function TransactionList({
             No transactions yet
           </div>
         ) : (
-          items.map((txn) => (
-            <TransactionItem key={txn.id} transaction={txn} />
-          ))
+          items.map((entry) =>
+            entry.kind === "move" ? (
+              <MoveItem key={entry.out.transferId!} out={entry.out} into={entry.in} />
+            ) : (
+              <TransactionItem key={entry.txn.id} transaction={entry.txn} />
+            )
+          )
         )}
       </div>
 

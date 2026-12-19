@@ -108,6 +108,14 @@ class TestTransfersAgainstDatabase(unittest.TestCase):
         self.assertEqual(b["StrictSavings"], Decimal("40.25"))
         # 1 deposit row + 2 transfer rows
         self.assertEqual(self.count_transactions(), 3)
+        # The two transfer rows share a transferId; the deposit has none.
+        with self.db_connection() as conn, conn.cursor() as cur:
+            cur.execute('SELECT type, "transferId" FROM "Transaction" WHERE "userId" = %s;', (self.user_id,))
+            rows = dict(cur.fetchall())
+            conn.rollback()
+        self.assertIsNone(rows["DEPOSIT"])
+        self.assertIsNotNone(rows["TRANSFER_OUT"])
+        self.assertEqual(rows["TRANSFER_OUT"], rows["TRANSFER_IN"])
 
     def test_insufficient_funds_changes_nothing(self):
         self.transfer(self.req("10.00", "EXTERNAL", "MAIN_WALLET", transactionType="DEPOSIT"))

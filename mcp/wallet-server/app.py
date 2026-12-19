@@ -158,16 +158,17 @@ def _lock_balance(cursor, account: str, user_id: str) -> Decimal:
     return Decimal(row["balance"])
 
 
-def _insert_transaction(cursor, *, user_id, txn_type, direction, amount, description, wallet_type, reference=None) -> str:
+def _insert_transaction(cursor, *, user_id, txn_type, direction, amount, description, wallet_type,
+                        reference=None, transfer_id=None) -> str:
     txn_id = str(uuid.uuid4())
     now = _now()
     cursor.execute(
         """
         INSERT INTO "Transaction" (id, "userId", type, direction, amount, currency, description,
-                                   status, "walletType", reference, "createdAt", "updatedAt")
-        VALUES (%s, %s, %s, %s, %s, 'USD', %s, 'COMPLETED', %s, %s, %s, %s);
+                                   status, "walletType", reference, "transferId", "createdAt", "updatedAt")
+        VALUES (%s, %s, %s, %s, %s, 'USD', %s, 'COMPLETED', %s, %s, %s, %s, %s);
         """,
-        (txn_id, user_id, txn_type, direction, amount, description, wallet_type, reference, now, now),
+        (txn_id, user_id, txn_type, direction, amount, description, wallet_type, reference, transfer_id, now, now),
     )
     return txn_id
 
@@ -248,15 +249,18 @@ def _apply_transfer(cursor, req: TransferRequest) -> str:
         _insert_notification(cursor, user_id, "Money sent", f"Sent ${amount:.2f} from {_label(src)}.")
     else:
         is_transfer = req.transactionType == "TRANSFER"
+        # Both rows of a move between the user's own accounts share a transferId,
+        # so history can show them as one line.
+        transfer_id = str(uuid.uuid4())
         txn_id = _insert_transaction(
             cursor, user_id=user_id, txn_type="TRANSFER_OUT" if is_transfer else req.transactionType,
             direction="DEBIT", amount=amount, description=req.description or f"Moved to {_label(dst)}",
-            wallet_type=ACCOUNTS[src][1], reference=req.reference,
+            wallet_type=ACCOUNTS[src][1], reference=req.reference, transfer_id=transfer_id,
         )
         _insert_transaction(
             cursor, user_id=user_id, txn_type="TRANSFER_IN" if is_transfer else req.transactionType,
             direction="CREDIT", amount=amount, description=req.description or f"Moved from {_label(src)}",
-            wallet_type=ACCOUNTS[dst][1],
+            wallet_type=ACCOUNTS[dst][1], transfer_id=transfer_id,
         )
         _insert_notification(cursor, user_id, "Transfer done", f"Moved ${amount:.2f} from {_label(src)} to {_label(dst)}.")
     return txn_id
