@@ -35,7 +35,7 @@ await step("01-sign-in", async () => {
 });
 
 await step("02-home", async () => {
-  await page.getByText("Total Net Worth").waitFor();
+  await page.getByText("Total across your accounts").waitFor();
 });
 
 await step("03-reset-demo", async () => {
@@ -64,6 +64,16 @@ const uploadBill = async (name) => {
   await page.getByRole("button", { name: "Check document" }).click();
 };
 
+await step("04b-wallet-add-money", async () => {
+  await page.goto(WEB + "/wallet");
+  await page.getByRole("button", { name: "Add money" }).click();
+  await page.getByRole("dialog").getByLabel("Amount").fill("25");
+  await page.getByRole("dialog").getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  // Demo reset starts the wallet at $1,000; $300 went to strict savings.
+  await page.getByText("$725.00").first().waitFor();
+});
+
 await step("05-withdraw-approved", async () => {
   await startWithdrawal(120);
   await uploadBill("hospital_bill.png.txt");
@@ -85,9 +95,15 @@ await step("07-non-essential-blocked", async () => {
   await page.getByText("Withdrawal blocked").waitFor({ timeout: 30000 });
 });
 
+await step("07b-png-receipt-approved", async () => {
+  await startWithdrawal(20);
+  await uploadBill("pharmacy_receipt.png");
+  await page.getByText("Withdrawal approved").waitFor({ timeout: 30000 });
+});
+
 await step("08-strict-balance", async () => {
   await page.goto(WEB + "/savings/strict");
-  await page.getByText("$160.00").first().waitFor();
+  await page.getByText("$140.00").first().waitFor();
 });
 
 await step("09-savings", async () => {
@@ -97,12 +113,26 @@ await step("09-savings", async () => {
 
 await step("10-history", async () => {
   await page.goto(WEB + "/history");
-  await page.waitForLoadState("networkidle");
+  // A move between two of the user's accounts is one line, not two.
+  await page.getByText("Wallet to strict savings").first().waitFor();
+  await page.getByRole("button", { name: "Wallet", exact: true }).click();
+  await page.getByText("Transfer out").first().waitFor();
 });
 
 await step("11-notifications", async () => {
   await page.goto(WEB + "/notifications");
   await page.waitForLoadState("networkidle");
+});
+
+await step("12-settings", async () => {
+  await page.goto(WEB + "/settings");
+  await page.getByText("Lock end date").waitFor();
+  await page.getByRole("link", { name: /Notifications/ }).waitFor();
+});
+
+await step("13-profile", async () => {
+  await page.goto(WEB + "/profile");
+  await page.getByText("Put into strict savings so far").waitFor();
 });
 
 await browser.close();
