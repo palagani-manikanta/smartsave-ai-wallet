@@ -104,6 +104,64 @@ Continued on `claude/smartsave-fix` from commit baa1a17 (CI was green).
 5. Real OCR confidence from Tesseract word data; OCR for scanned PDFs.
 6. Update or test `start-dev.ps1` on Windows.
 
+## Night 3 (2026-12-20)
+
+Continued from commit b795edf. Its CI run failed only because GitHub returned 503 during
+`git checkout` (all jobs passed on the commit before, and b795edf only changed this file).
+
+### Done
+
+- **AI keyword rules (money bug)**: they took the first match and the essential rules
+  included words found on almost any receipt ("fee", "tax", "visa", "policy", "ticket",
+  "care", "er"). A concert ticket with a booking fee, a game receipt with sales tax, or a
+  Gucci receipt with a return policy were all approved and unlocked strict savings. Now every
+  category is scored, generic words are gone, and a tie is refused. Flights moved to Vacation,
+  as the Gemini prompt already said. 9 new tests.
+- **OCR**: real confidence (mean Tesseract word confidence; 1.0 for exact text) and a new
+  `method` field ("text" or "ocr"). Scanned PDFs are rendered with pypdfium2 and OCR'd
+  (first 5 pages). Damaged PDFs and images give 400, not 500.
+- **Demo bills**: `demo/pharmacy_receipt.png` and `demo/concert_ticket_scan.pdf` (no text
+  layer), made by `scripts/make-demo-receipts.py`, so the demo uses real OCR.
+- **History**: a move between two of the user's own accounts is one line. New column
+  `Transaction.transferId` (migration `20261220010000_transfer_id`, backfills older rows).
+- **UI**: Home, Wallet, Settings, Profile and History rewritten plainly. Removed invented
+  things: "change %" on balances, "SmartSave Pro/Premium/Verified/Level 3 Saver" badges, fake
+  achievements, placeholder Receive QR, card number, and rows that did nothing (Security, Help,
+  Privacy). Wallet "this month" stats were wrong (no date filter, counted a type never written);
+  now "In/Out, last 30 days" from real rows. Notification cards use icons, not emoji.
+- **Dead code**: removed about 950 unused lines (Feedback.tsx and unused components and
+  animation variants).
+- **start-dev.ps1**: now does the same steps as start-dev.sh (load .env, install, Prisma
+  generate and migrate). Not tested on Windows.
+
+### Tested tonight
+
+- API tests 41 passed. Python: OCR 15, AI 21, wallet 11 passed. Typecheck, API build and
+  `next build` (demo mode) pass.
+- All 5 services on this machine with local PostgreSQL 16: `scripts/smoke-test.sh` 16/16
+  checks (now includes the PNG receipt approved via Tesseract and the scanned PDF rejected),
+  run 3 times. `scripts/ui-smoke.mjs` 15 steps passed in Chromium. Looked at screenshots of
+  Home (dark and light), Wallet, History, Settings and Profile.
+- Backfill migration checked on a scratch database with old-style rows.
+- Docker images were not built here (same sandbox mirror problem as night 2). CI checks Docker.
+
+### Still broken or not done
+
+- Real Clerk sign-in not tested (no keys). Gemini not called for real (no key).
+- `start-dev.ps1` not run on Windows.
+- Clerk warns that `createRouteMatcher` in middleware is deprecated.
+- Notifications, Savings overview and Strict pages were not reviewed again tonight.
+- OCR of phone photos with shadows or skew is untested beyond the generated demo PNG.
+- `docs/blueprint` describes the original plan and differs from the code in places.
+
+### Next steps (in order)
+
+1. Check CI on tonight's push (including the Docker Compose job, which installs pypdfium2).
+2. Test real Clerk sign-in with test keys; fix the `createRouteMatcher` warning.
+3. Test `start-dev.ps1` on Windows.
+4. UI pass on Notifications, Savings overview, Strict savings pages.
+5. Try OCR on a few real phone photos of bills (deskew if needed).
+
 ## Env variables to set for real keys
 
 In `.env` at the repo root (see `.env.example`):
@@ -112,3 +170,4 @@ In `.env` at the repo root (see `.env.example`):
 - `CLERK_SECRET_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` (new keys, after rotating the leaked ones)
 - `POSTGRES_PASSWORD` (anything strong)
 - Optional: `GEMINI_API_KEY` (and `GEMINI_MODEL`, default `gemini-2.5-flash`)
+- Optional: `OCR_MAX_PDF_PAGES` (default 5)
