@@ -93,6 +93,23 @@ res=$(curl -sS -X POST "$API/api/v1/strict-savings/upload" -H "$AUTH" -F "reques
 eq "$(balance strictSavings)" "$s1 - 120" "strict after rejection"
 ok "strict withdrawal with gaming invoice: rejected"
 
+# Real OCR: a photographed pharmacy receipt (PNG, total 20.20) is read and approved
+s2=$(balance strictSavings)
+rid=$(call POST /strict-savings/withdraw '{"amount":20}' | jq -r .data.requestId)
+res=$(curl -sS -X POST "$API/api/v1/strict-savings/upload" -H "$AUTH" -F "requestId=$rid" -F "document=@$DEMO_DIR/pharmacy_receipt.png;type=image/png")
+[ "$(jq -r .data.decision <<<"$res")" = "APPROVED" ] || fail "pharmacy PNG not approved: $res"
+[ "$(jq -r .data.ocr.method <<<"$res")" = "ocr" ] || fail "PNG was not OCR'd: $res"
+eq "$(balance strictSavings)" "$s2 - 20" "strict after PNG approval"
+ok "PNG receipt read by Tesseract (confidence $(jq -r .data.ocr.confidence <<<"$res")): approved"
+
+# Real OCR: a scanned PDF with no text layer (concert tickets, 194.50) is read and rejected
+rid=$(call POST /strict-savings/withdraw '{"amount":150}' | jq -r .data.requestId)
+res=$(curl -sS -X POST "$API/api/v1/strict-savings/upload" -H "$AUTH" -F "requestId=$rid" -F "document=@$DEMO_DIR/concert_ticket_scan.pdf;type=application/pdf")
+[ "$(jq -r .data.decision <<<"$res")" = "REJECTED" ] || fail "concert PDF not rejected: $res"
+[ "$(jq -r .data.ocr.fields.amount <<<"$res")" = "194.50" ] || fail "scanned PDF total not read: $res"
+eq "$(balance strictSavings)" "$s2 - 20" "strict after PDF rejection"
+ok "scanned PDF read by Tesseract: $(jq -r .data.ai.category <<<"$res"), rejected"
+
 # The client cannot approve its own request
 rid=$(call POST /strict-savings/withdraw '{"amount":10}' | jq -r .data.requestId)
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/api/v1/strict-savings/decide" -H "$AUTH" -H "Content-Type: application/json" -d "{\"requestId\":\"$rid\",\"status\":\"APPROVED\"}")
