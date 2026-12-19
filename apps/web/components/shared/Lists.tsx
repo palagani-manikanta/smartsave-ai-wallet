@@ -16,6 +16,8 @@ import {
   XCircle,
   CheckCircle2,
   ArrowLeftRight,
+  AlertTriangle,
+  Info,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatCurrency, formatDate } from "@/lib/format";
@@ -105,6 +107,13 @@ const iconMap: Record<string, React.ElementType> = {
   "default-receive": ArrowDownLeft,
 };
 
+function titleFor({ type, direction, status, walletType }: Transaction): string {
+  if (status === "FAILED" && type === "WITHDRAWAL") return "Withdrawal blocked";
+  // The wallet side of a strict or normal savings withdrawal.
+  if (type === "WITHDRAWAL" && direction === "CREDIT" && walletType === "MAIN") return "From savings";
+  return TYPE_LABELS[type] ?? type;
+}
+
 // ── Transaction Item ───────────────────────────────────────────────
 
 interface TransactionItemProps {
@@ -171,7 +180,7 @@ export function TransactionItem({ transaction, onClick }: TransactionItemProps) 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5">
           <p className="text-sm font-semibold text-text-primary truncate">
-            {counterpartyName ?? (isFailed && type === "WITHDRAWAL" ? "Withdrawal blocked" : TYPE_LABELS[type] ?? type)}
+            {counterpartyName ?? titleFor(transaction)}
           </p>
           {isApproved && (
             <CheckCircle2 size={12} className="text-success flex-shrink-0" />
@@ -275,15 +284,16 @@ interface NotificationCardProps {
 }
 
 const notifTypeMap = {
-  SUCCESS: { icon: "✅", bg: "border-success/20 bg-success/5" },
-  WARNING: { icon: "⚠️", bg: "border-warning/20 bg-warning/5" },
-  INFO: { icon: "ℹ️", bg: "border-info/20 bg-info/5" },
-  ERROR: { icon: "❌", bg: "border-error/20 bg-error/5" },
+  SUCCESS: { icon: CheckCircle2, color: "text-success", bg: "border-border-subtle bg-bg-surface" },
+  WARNING: { icon: AlertTriangle, color: "text-warning", bg: "border-border-subtle bg-bg-surface" },
+  INFO: { icon: Info, color: "text-info", bg: "border-border-subtle bg-bg-surface" },
+  ERROR: { icon: XCircle, color: "text-error", bg: "border-border-subtle bg-bg-surface" },
 };
 
 export function NotificationCard({ notification, onDismiss }: NotificationCardProps) {
   const { type, title, message, read, createdAt } = notification;
-  const config = notifTypeMap[type];
+  const config = notifTypeMap[type] ?? notifTypeMap.INFO;
+  const Icon = config.icon;
 
   return (
     <motion.div
@@ -294,7 +304,7 @@ export function NotificationCard({ notification, onDismiss }: NotificationCardPr
         !read && "ring-1 ring-accent-primary/20"
       )}
     >
-      <span className="text-lg flex-shrink-0">{config.icon}</span>
+      <Icon size={18} className={cn("flex-shrink-0 mt-0.5", config.color)} />
       <div className="flex-1 min-w-0">
         <div className="flex items-start justify-between gap-2">
           <p className={cn("text-sm font-semibold", !read ? "text-text-primary" : "text-text-secondary")}>
