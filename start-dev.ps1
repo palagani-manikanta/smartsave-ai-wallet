@@ -1,32 +1,44 @@
-# SmartSave AI Wallet — Cross-Service Local Startup Script (Windows PowerShell)
-# Starts all services sequentially in separate terminal threads.
-
+# Run every service on this machine for development (Windows PowerShell).
+# Same steps as start-dev.sh. Needs: Node 20+, Python 3.10+, Tesseract, and a
+# PostgreSQL you can reach. Settings come from .env at the repo root.
+# For a one-command run with nothing installed but Docker: docker compose up --build
+$ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
+Set-Location $root
 
-Write-Host "Launching SmartSave AI Wallet Subsystems..." -ForegroundColor Green
-Write-Host "Project root: $root" -ForegroundColor DarkGray
+if (-not (Test-Path .env)) {
+    Write-Host "No .env found. Creating one from .env.example (demo mode)."
+    Copy-Item .env.example .env
+}
 
-# 1. Database check (using local PostgreSQL — Docker not required)
-Write-Host "Using local PostgreSQL database..." -ForegroundColor Cyan
+# Load .env into this process. Windows opened below inherit these variables.
+foreach ($line in Get-Content .env) {
+    if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$') {
+        $value = $Matches[2].Trim().Trim('"').Trim("'")
+        Set-Item -Path "Env:$($Matches[1])" -Value $value
+    }
+}
 
-# 2. Boot Wallet MCP Server on port 5003
-Write-Host "Booting Wallet MCP Server (Port 5003)..." -ForegroundColor Cyan
-Start-Process powershell -ArgumentList "-NoExit -Command `"Set-Location '$root\mcp\wallet-server'; python app.py`"" -WindowStyle Normal
+# Next.js reads NEXT_PUBLIC_* from its own folder.
+Get-Content .env | Where-Object { $_ -match '^(NEXT_PUBLIC_|API_PROXY_URL|CLERK_SECRET_KEY)' } |
+    Set-Content apps\web\.env.local
 
-# 3. Boot OCR MCP Server on port 5001
-Write-Host "Booting OCR MCP Server (Port 5001)..." -ForegroundColor Cyan
-Start-Process powershell -ArgumentList "-NoExit -Command `"Set-Location '$root\mcp\ocr-server'; python app.py`"" -WindowStyle Normal
+if (-not (Test-Path node_modules)) { npm ci }
+npm run prisma:generate --workspace=server | Out-Null
+Push-Location server
+npx prisma migrate deploy
+Pop-Location
 
-# 4. Boot AI Verification MCP Server on port 5002
-Write-Host "Booting AI Verification MCP Server (Port 5002)..." -ForegroundColor Cyan
-Start-Process powershell -ArgumentList "-NoExit -Command `"Set-Location '$root\mcp\ai-server'; python app.py`"" -WindowStyle Normal
+function Start-Window($title, $dir, $command) {
+    Write-Host "Starting $title..."
+    Start-Process powershell -WorkingDirectory (Join-Path $root $dir) `
+        -ArgumentList "-NoExit", "-Command", "`$Host.UI.RawUI.WindowTitle = '$title'; $command"
+}
 
-# 5. Boot Express Backend on port 5000
-Write-Host "Booting Express API Backend (Port 5000)..." -ForegroundColor Cyan
-Start-Process powershell -ArgumentList "-NoExit -Command `"Set-Location '$root\server'; npm run dev`"" -WindowStyle Normal
+Start-Window "wallet service (5003)" "mcp\wallet-server" "`$env:PORT = '5003'; python app.py"
+Start-Window "OCR service (5001)"    "mcp\ocr-server"    "`$env:PORT = '5001'; python app.py"
+Start-Window "AI service (5002)"     "mcp\ai-server"     "`$env:PORT = '5002'; python app.py"
+Start-Window "API (5000)"            "."                 "npm run dev --workspace=server"
+Start-Window "web (3000)"            "."                 "`$env:PORT = '3000'; npm run dev --workspace=apps/web"
 
-# 6. Boot Next.js Frontend Client Dashboard on port 3000
-Write-Host "Booting Next.js Client Dashboard (Port 3000)..." -ForegroundColor Cyan
-Start-Process powershell -ArgumentList "-NoExit -Command `"Set-Location '$root\apps\web'; npm run dev`"" -WindowStyle Normal
-
-Write-Host "All systems initiated! Check the console windows." -ForegroundColor Green
+Write-Host "Started. Web on http://localhost:3000, API on http://localhost:5000. Close the windows to stop."
