@@ -52,7 +52,10 @@ export async function transfer(input: TransferInput): Promise<TransferResult> {
 export interface OcrResult {
   success: boolean;
   rawText: string;
+  /** 1 for exact text (TXT or a PDF text layer); for OCR, Tesseract's mean word confidence. */
   confidence: number;
+  /** "text" = read exactly, "ocr" = read from an image or a scanned PDF. */
+  method?: "text" | "ocr";
   pages: number;
   fields: { merchant: string; date: string; amount: string };
   /** False when fields.amount is only the default we sent (no total printed on the bill). */

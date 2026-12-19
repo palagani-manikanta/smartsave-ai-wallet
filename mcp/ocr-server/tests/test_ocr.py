@@ -103,6 +103,52 @@ class TestHttpApi(unittest.TestCase):
         self.assertTrue(body["success"])
         self.assertIn("HOSPITAL", body["rawText"].upper())
         self.assertEqual(body["fields"]["amount"], "320.00")
+        self.assertEqual(body["method"], "ocr")
+        # Real Tesseract confidence, not a fixed number.
+        self.assertGreater(body["confidence"], 0.5)
+        self.assertLessEqual(body["confidence"], 1.0)
+
+    def test_text_receipt_is_exact(self):
+        body = client.post("/ocr", files={"file": ("bill.txt", b"Total Due: 10.00", "text/plain")}).json()
+        self.assertEqual(body["method"], "text")
+        self.assertEqual(body["confidence"], 1.0)
+
+    def test_broken_image_is_rejected(self):
+        res = client.post("/ocr", files={"file": ("photo.png", b"not really a png", "image/png")})
+        self.assertEqual(res.status_code, 400)
+
+    def test_broken_pdf_is_rejected_cleanly(self):
+        res = client.post("/ocr", files={"file": ("bill.pdf", b"%PDF-1.4 garbage", "application/pdf")})
+        self.assertEqual(res.status_code, 400)
+        self.assertNotIn("Traceback", res.text)
+
+
+class TestDemoImageReceipts(unittest.TestCase):
+    """The PNG and scanned PDF in demo/ go through Tesseract, not the text reader."""
+
+    def setUp(self):
+        try:
+            import pytesseract
+            pytesseract.get_tesseract_version()
+        except Exception:  # noqa: BLE001
+            self.skipTest("Tesseract not installed")
+
+    def test_png_receipt(self):
+        result = process_file_path(os.path.join(DEMO_DIR, "pharmacy_receipt.png"))
+        self.assertTrue(result["success"])
+        self.assertEqual(result["method"], "ocr")
+        self.assertEqual(result["fields"]["amount"], "20.20")
+        self.assertTrue(result["amountFound"])
+        self.assertIn("PHARMACY", result["rawText"].upper())
+
+    def test_scanned_pdf_without_text_layer(self):
+        result = process_file_path(os.path.join(DEMO_DIR, "concert_ticket_scan.pdf"))
+        self.assertTrue(result["success"], result.get("error"))
+        self.assertEqual(result["method"], "ocr")
+        self.assertEqual(result["pages"], 1)
+        self.assertEqual(result["fields"]["amount"], "194.50")
+        self.assertIn("TICKET", result["rawText"].upper())
+        self.assertGreater(result["confidence"], 0.5)
 
 
 if __name__ == "__main__":
