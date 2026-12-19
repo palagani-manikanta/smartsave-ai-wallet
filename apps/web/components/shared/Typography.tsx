@@ -96,71 +96,6 @@ export function BalanceDisplay({
   );
 }
 
-// ── Currency Amount ────────────────────────────────────────────────
-
-interface CurrencyAmountProps {
-  amount: number;
-  direction?: "credit" | "debit" | "neutral";
-  size?: "xs" | "sm" | "md" | "lg";
-  showSign?: boolean;
-  className?: string;
-  currency?: string;
-}
-
-const amountSizeMap = {
-  xs: "text-sm font-semibold",
-  sm: "text-base font-semibold",
-  md: "text-lg font-bold",
-  lg: "text-2xl font-bold",
-};
-
-const directionColorMap = {
-  credit: "text-success",
-  debit: "text-text-primary",
-  neutral: "text-text-primary",
-};
-
-export function CurrencyAmount({
-  amount,
-  direction = "neutral",
-  size = "sm",
-  showSign = true,
-  className,
-  currency = "USD",
-}: CurrencyAmountProps) {
-  const sign = showSign && direction === "credit" ? "+" : direction === "debit" ? "-" : "";
-
-  return (
-    <span
-      className={cn(
-        amountSizeMap[size],
-        directionColorMap[direction],
-        "number-font tabular-nums",
-        className
-      )}
-    >
-      {sign}{formatCurrency(amount, { currency })}
-    </span>
-  );
-}
-
-// ── Section Header ─────────────────────────────────────────────────
-
-interface SectionHeaderProps {
-  title: string;
-  action?: React.ReactNode;
-  className?: string;
-}
-
-export function SectionHeader({ title, action, className }: SectionHeaderProps) {
-  return (
-    <div className={cn("flex items-center justify-between", className)}>
-      <h2 className="text-base font-semibold text-text-primary">{title}</h2>
-      {action && <div>{action}</div>}
-    </div>
-  );
-}
-
 // ── Badge ─────────────────────────────────────────────────────────
 
 type BadgeVariant = "default" | "success" | "error" | "warning" | "info" | "ai" | "outline";
@@ -195,32 +130,6 @@ export function Badge({ children, variant = "default", size = "sm", className }:
     >
       {children}
     </span>
-  );
-}
-
-// ── Chip ──────────────────────────────────────────────────────────
-
-interface ChipProps {
-  label: string;
-  isActive?: boolean;
-  onClick?: () => void;
-  className?: string;
-}
-
-export function Chip({ label, isActive = false, onClick, className }: ChipProps) {
-  return (
-    <button
-      onClick={onClick}
-      className={cn(
-        "px-4 py-2 rounded-full text-sm font-medium transition-all duration-200",
-        isActive
-          ? "bg-accent-primary text-white"
-          : "bg-bg-elevated text-text-secondary border border-border-default hover:border-accent-primary hover:text-accent-primary",
-        className
-      )}
-    >
-      {label}
-    </button>
   );
 }
 
