@@ -3,13 +3,14 @@ import re
 import sys
 import tempfile
 import logging
-from typing import Dict, Any, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from datetime import datetime
 
 import cv2
 import numpy as np
 from PIL import Image
 import pytesseract
+import pypdfium2 as pdfium
 from pypdf import PdfReader
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.responses import JSONResponse
@@ -33,15 +34,10 @@ for path in TESSERACT_PATHS:
 
 # ── Preprocessing Engine ───────────────────────────────────────────
 
-def preprocess_image(image_path: str) -> np.ndarray:
-    """Preprocess image to maximize OCR quality using OpenCV."""
-    # Load image in color
-    img = cv2.imread(image_path)
-    if img is None:
-        raise ValueError(f"Could not load image at path: {image_path}")
-
+def preprocess_image(img: np.ndarray) -> np.ndarray:
+    """Clean up a BGR or grayscale image for OCR using OpenCV."""
     # 1. Grayscale conversion
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    gray = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
     # 2. Noise removal using median blur
     blur = cv2.medianBlur(gray, 3)
@@ -54,6 +50,40 @@ def preprocess_image(image_path: str) -> np.ndarray:
     final_img = cv2.normalize(thresh, norm_img, 0, 255, cv2.NORM_MINMAX)
 
     return final_img
+
+def ocr_image(img: np.ndarray) -> Tuple[str, Optional[float]]:
+    """Run Tesseract once and return (text, confidence from 0 to 1).
+
+    Confidence is the mean of Tesseract's per-word confidences. It is None
+    when Tesseract found no words.
+    """
+    data = pytesseract.image_to_data(Image.fromarray(preprocess_image(img)), output_type=pytesseract.Output.DICT)
+    lines: Dict[Tuple[int, int, int], List[str]] = {}
+    confs: List[float] = []
+    for i, word in enumerate(data["text"]):
+        word = (word or "").strip()
+        conf = float(data["conf"][i])
+        if not word or conf < 0:
+            continue
+        confs.append(conf)
+        key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
+        lines.setdefault(key, []).append(word)
+    text = "\n".join(" ".join(words) for _, words in sorted(lines.items()))
+    confidence = round(sum(confs) / len(confs) / 100, 2) if confs else None
+    return text, confidence
+
+
+def render_pdf_pages(file_path: str, max_pages: int) -> List[np.ndarray]:
+    """Render the first pages of a PDF to grayscale images (for scanned PDFs)."""
+    pdf = pdfium.PdfDocument(file_path)
+    try:
+        images = []
+        for index in range(min(len(pdf), max_pages)):
+            bitmap = pdf[index].render(scale=300 / 72, grayscale=True)
+            images.append(np.array(bitmap.to_pil().convert("L")))
+        return images
+    finally:
+        pdf.close()
 
 # ── Regex Extractor ───────────────────────────────────────────────
 
@@ -126,6 +156,8 @@ def find_amount(text: str) -> Optional[str]:
 
 SUPPORTED_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".txt"}
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+# Scanned PDFs are OCR'd page by page; a bill rarely needs more than this.
+MAX_OCR_PAGES = int(os.getenv("OCR_MAX_PDF_PAGES", "5"))
 
 
 def process_file_path(file_path: str, default_amount: Optional[float] = None, original_name: Optional[str] = None) -> Dict[str, Any]:
@@ -140,18 +172,37 @@ def process_file_path(file_path: str, default_amount: Optional[float] = None, or
     ext = os.path.splitext(original_name or file_path)[1].lower()
     raw_text = ""
     pages_count = 1
+    # How the text was read: "text" (plain text or a PDF text layer, exact) or "ocr".
+    method = "text"
+    confidence: Optional[float] = 1.0
 
     if ext == ".pdf":
-        reader = PdfReader(file_path)
-        pages_count = len(reader.pages)
+        try:
+            reader = PdfReader(file_path)
+            pages_count = len(reader.pages)
+        except Exception as pdf_err:  # noqa: BLE001
+            raise ValueError("The PDF could not be opened. Is the file damaged?") from pdf_err
         raw_text = "\n".join(t for t in (page.extract_text() for page in reader.pages) if t)
         if not raw_text.strip():
-            logger.warning("PDF has no text layer (scanned PDF). Scanned PDFs are not supported yet.")
+            # Scanned PDF: no text layer, so render the pages and OCR them.
+            method = "ocr"
+            texts, confs = [], []
+            for page_img in render_pdf_pages(file_path, MAX_OCR_PAGES):
+                text, conf = ocr_image(page_img)
+                texts.append(text)
+                if conf is not None:
+                    confs.append(conf)
+            raw_text = "\n".join(t for t in texts if t)
+            confidence = round(sum(confs) / len(confs), 2) if confs else None
+            logger.info(f"Scanned PDF: OCR read {len(raw_text)} characters from {len(texts)} page(s).")
     elif ext in (".png", ".jpg", ".jpeg"):
+        method = "ocr"
+        img = cv2.imread(file_path)
+        if img is None:
+            raise ValueError("The image could not be opened. Is the file a valid PNG or JPG?")
         try:
-            preprocessed = preprocess_image(file_path)
-            raw_text = pytesseract.image_to_string(Image.fromarray(preprocessed))
-            logger.info(f"Tesseract read {len(raw_text)} characters.")
+            raw_text, confidence = ocr_image(img)
+            logger.info(f"Tesseract read {len(raw_text)} characters (confidence {confidence}).")
         except Exception as ocr_err:  # noqa: BLE001
             logger.error(f"OCR failed: {ocr_err}")
     elif ext == ".txt":
@@ -166,6 +217,7 @@ def process_file_path(file_path: str, default_amount: Optional[float] = None, or
             "success": False,
             "rawText": "",
             "confidence": 0.0,
+            "method": method,
             "pages": pages_count,
             "fields": extract_fields("", default_amount),
             "amountFound": False,
@@ -175,8 +227,9 @@ def process_file_path(file_path: str, default_amount: Optional[float] = None, or
     return {
         "success": True,
         "rawText": raw_text,
-        # Tesseract's per-word confidence is not aggregated yet; this is a fixed placeholder.
-        "confidence": 0.9,
+        # 1.0 for exact text; for OCR, the mean Tesseract word confidence.
+        "confidence": confidence if confidence is not None else 0.0,
+        "method": method,
         "pages": pages_count,
         "fields": extract_fields(raw_text, default_amount),
         # False means fields.amount is only the default the caller passed in.
@@ -185,7 +238,7 @@ def process_file_path(file_path: str, default_amount: Optional[float] = None, or
 
 # ── HTTP API ──────────────────────────────────────────────────────
 
-app = FastAPI(title="SmartSave OCR Service", version="1.1.0")
+app = FastAPI(title="SmartSave OCR Service", version="1.2.0")
 
 
 @app.post("/ocr")
