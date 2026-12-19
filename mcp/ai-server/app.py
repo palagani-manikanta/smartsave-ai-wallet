@@ -115,26 +115,26 @@ def local_heuristic_classify(payload: OCRPayload) -> Dict[str, Any]:
     rules = [
         # ── MEDICAL / HEALTH ───────────────────────────────────────────────────
         (
-            r"\b(?:medical|hospital|clinic|health|doctor|dentist|pharmacy|er|care|emergency room|"
-            r"patient|prescription|treatment|diagnosis|surgery|nursing|physiotherapy|"
+            r"\b(?:medical|hospital|clinic|doctor|dentist|pharmacy|pharmacist|chemist|emergency room|"
+            r"patient|prescription|treatment|diagnosis|surgery|nursing|physiotherapy|medicine|"
             r"ward|outpatient|inpatient|laboratory|lab report|blood test|x-?ray|mri|"
             r"consultation|specialist|pediatric|gynecology|orthopedic|cardiology)\b",
             "Medical", True
         ),
         # ── EDUCATION / SCHOOL ─────────────────────────────────────────────────
         (
-            r"\b(?:school|college|university|tuition|textbook|course|"
-            r"admission|enrollment|semester|academic|lecture|faculty|"
+            r"\b(?:school|college|university|tuition|textbook|"
+            r"admission|enrollment|semester|"
             r"daycare|day care|nursery|kindergarten|preschool|"
             r"high school|primary school|secondary school|boarding school|"
             r"tuition fee|admission fee|exam fee|school fee|sports fee|transport fee|"
             r"library fee|registration fee|lab fee|laboratory fee|"
-            r"student|fees|term fee|annual fee|educational|institution)\b",
+            r"term fee|educational)\b",
             "Education", True
         ),
         # ── ELECTRICITY / POWER ────────────────────────────────────────────────
         (
-            r"\b(?:electric|electricity|power|con edison|pge|energy bill|kwh|"
+            r"\b(?:electricity|electric bill|electric company|con edison|pge|energy bill|kwh|"
             r"kilowatt|meter reading|power bill|light bill|energy charge)\b",
             "Electricity", True
         ),
@@ -159,27 +159,27 @@ def local_heuristic_classify(payload: OCRPayload) -> Dict[str, Any]:
         ),
         # ── RENT / HOUSING ────────────────────────────────────────────────────
         (
-            r"\b(?:rent|lease|landlord|real estate|apartment|housing|tenancy|"
-            r"monthly rent|rental payment|property|accommodation)\b",
+            r"\b(?:rent|lease|landlord|apartment|housing|tenancy|"
+            r"monthly rent|rental payment|rent receipt)\b",
             "Rent", True
         ),
         # ── INSURANCE ─────────────────────────────────────────────────────────
         (
-            r"\b(?:insurance|geico|allstate|progressive|state farm|health insurance|"
-            r"premium|policy|coverage|indemnity|life insurance|motor insurance|"
+            r"\b(?:insurance|geico|allstate|state farm|health insurance|"
+            r"insurance premium|policy number|indemnity|life insurance|motor insurance|"
             r"insurance payment|insurance receipt)\b",
             "Insurance", True
         ),
         # ── GOVERNMENT / TAX / LEGAL ──────────────────────────────────────────
         (
-            r"\b(?:dmv|tax|irs|fine|license|government|fee|passport|visa|"
-            r"court|legal|municipality|civic|revenue|council tax|income tax)\b",
+            r"\b(?:dmv|irs|government fee|passport|visa application|court fee|traffic fine|"
+            r"license renewal|municipality|municipal|council tax|income tax|property tax|tax payment)\b",
             "Government Fee", True
         ),
         # ── TRANSPORTATION ────────────────────────────────────────────────────
         (
-            r"\b(?:uber|lyft|transit|metro|subway|bus|train|ticket|airline|"
-            r"flight|taxi|cab|commute|toll|transport|fuel bill|petrol bill)\b",
+            r"\b(?:uber|lyft|transit|metro|subway|bus fare|bus pass|train|railway|"
+            r"taxi|cab fare|commute|toll|fuel bill|petrol bill)\b",
             "Transportation", True
         ),
         # ── GROCERIES / FOOD ESSENTIALS ───────────────────────────────────────
@@ -191,8 +191,7 @@ def local_heuristic_classify(payload: OCRPayload) -> Dict[str, Any]:
         # ── EMERGENCY REPAIRS ─────────────────────────────────────────────────
         (
             r"\b(?:repair|mechanic|plumber|plumbing|locksmith|handyman|"
-            r"maintenance|home repair|car repair|hvac|electrician|"
-            r"emergency service|service call|fix)\b",
+            r"home repair|car repair|hvac|electrician)\b",
             "Emergency Repairs", True
         ),
         # ── NON-ESSENTIAL: RESTAURANT / FOOD OUT ──────────────────────────────
@@ -203,7 +202,7 @@ def local_heuristic_classify(payload: OCRPayload) -> Dict[str, Any]:
         ),
         # ── NON-ESSENTIAL: GAMING ─────────────────────────────────────────────
         (
-            r"\b(?:gaming|steam|playstation|xbox|nintendo|epic games|riot|"
+            r"\b(?:gaming|games?|gamestop|steam|playstation|ps5|xbox|nintendo|epic games|riot|"
             r"game pass|game console|video game|esports)\b",
             "Gaming", False
         ),
@@ -215,13 +214,13 @@ def local_heuristic_classify(payload: OCRPayload) -> Dict[str, Any]:
         ),
         # ── NON-ESSENTIAL: ENTERTAINMENT ──────────────────────────────────────
         (
-            r"\b(?:movie|cinema|theater|theatre|concert|ticketmaster|"
+            r"\b(?:movie|cinema|theater|theatre|concerts?|ticketmaster|arena|"
             r"theme park|amusement|entertainment venue|nightclub|bar)\b",
             "Entertainment", False
         ),
         # ── NON-ESSENTIAL: VACATION / TRAVEL ──────────────────────────────────
         (
-            r"\b(?:hotel|resort|vacation|cruise|booking|airbnb|trip|holiday|"
+            r"\b(?:hotel|resort|vacation|cruise|airbnb|holiday|airline|flight|"
             r"travel agency|leisure travel|tourist)\b",
             "Vacation", False
         ),
@@ -252,26 +251,54 @@ def local_heuristic_classify(payload: OCRPayload) -> Dict[str, Any]:
     ]
 
 
+    # Score every category instead of taking the first match: a bill can mention
+    # words from several. A hit in the merchant name counts double.
+    best = {True: (0, ""), False: (0, "")}
     for pattern, category, is_essential in rules:
-        if re.search(pattern, merchant) or re.search(pattern, text_corpus):
-            reason_statement = f"Merchant '{merchant.title()}' or document contents recognized under '{category}' category, which is classified as {'essential' if is_essential else 'non-essential'}."
-            return {
-                "approved": is_essential,
-                "essential": is_essential,
-                "category": category,
-                "confidence": 0.95,
-                "reason": reason_statement,
-                "model": "heuristic-fallback"
-            }
+        hits = {m.lower() for m in re.findall(pattern, text_corpus)}
+        merchant_hits = {m.lower() for m in re.findall(pattern, merchant)}
+        score = len(hits) + 2 * len(merchant_hits)
+        if score > best[is_essential][0]:
+            best[is_essential] = (score, category)
 
-    # Nothing matched: do not approve, and say so plainly.
+    ess_score, ess_category = best[True]
+    non_score, non_category = best[False]
+    name = merchant.title()
+
+    if ess_score == 0 and non_score == 0:
+        # Nothing matched: do not approve, and say so plainly.
+        return {
+            "approved": False,
+            "essential": False,
+            "category": "Unrecognized",
+            "confidence": 0.5,
+            "reason": f"Could not match '{name}' or the document text to an essential expense category, so the withdrawal is not approved.",
+            "model": "heuristic-fallback",
+        }
+
+    # A wrong rejection can be fixed by uploading a better bill; a wrong payout
+    # cannot be undone. So a tie goes to non-essential.
+    if ess_score > non_score:
+        mixed = non_score > 0
+        return {
+            "approved": True,
+            "essential": True,
+            "category": ess_category,
+            "confidence": 0.7 if mixed else 0.95,
+            "reason": f"'{name}' looks like a {ess_category} expense, which is essential."
+            + (f" Some words also suggest {non_category}." if mixed else ""),
+            "model": "heuristic-fallback",
+        }
+
+    mixed = ess_score > 0
     return {
         "approved": False,
         "essential": False,
-        "category": "Unrecognized",
-        "confidence": 0.5,
-        "reason": f"Could not match '{merchant.title()}' or the document text to an essential expense category, so the withdrawal is not approved.",
-        "model": "heuristic-fallback"
+        "category": non_category,
+        "confidence": 0.7 if mixed else 0.95,
+        "reason": f"'{name}' looks like a {non_category} expense, which is not essential."
+        + (f" Some words suggest {ess_category}, but not clearly enough to unlock strict savings." if mixed else ""),
+        "model": "heuristic-fallback",
     }
 
 # ── Gemini Invoker with Retry and Timeout ──────────────────────────
