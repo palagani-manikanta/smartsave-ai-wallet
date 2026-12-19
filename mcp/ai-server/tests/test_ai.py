@@ -65,6 +65,64 @@ class TestAIClassification(unittest.TestCase):
 DEMO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "demo")
 
 
+def classify(text):
+    return local_heuristic_classify(OCRPayload(rawText=text, merchant=text.split("\n")[0], amount="1.00"))
+
+
+class TestCommonReceiptWordsDoNotUnlock(unittest.TestCase):
+    """Words found on almost any receipt (fee, tax, VISA, policy, ticket) must not make it essential."""
+
+    def test_concert_ticket_with_booking_fee(self):
+        r = classify("STARLIGHT ARENA TICKETS\nVIP concert ticket x2 180.00\nBooking fee 14.50\nTotal Due: 194.50")
+        self.assertFalse(r["approved"])
+        self.assertEqual(r["category"], "Entertainment")
+
+    def test_game_with_sales_tax_and_visa(self):
+        r = classify("GAMESTOP\nPS5 game 59.99\nSales tax 4.80\nPaid by VISA\nTotal 64.79")
+        self.assertFalse(r["approved"])
+        self.assertEqual(r["category"], "Gaming")
+
+    def test_luxury_with_return_policy(self):
+        r = classify("GUCCI STORE\nHandbag 900.00\nReturn policy 30 days\nTotal 900.00")
+        self.assertFalse(r["approved"])
+        self.assertEqual(r["category"], "Luxury")
+
+    def test_flight_is_vacation_like_the_gemini_prompt(self):
+        self.assertFalse(classify("SKYJET AIRLINE\nFlight to Goa\nTotal 220.00")["approved"])
+
+    def test_receipt_with_only_generic_words_is_not_approved(self):
+        r = classify("SHOP 42\nService fee 2.00\nTax 1.00\nPaid by VISA\nTotal 30.00")
+        self.assertFalse(r["approved"])
+        self.assertEqual(r["category"], "Unrecognized")
+
+
+class TestMixedSignals(unittest.TestCase):
+    def test_pharmacy_inside_a_supermarket_is_medical(self):
+        r = classify("WALMART PHARMACY\nPrescription: Amoxicillin\nTotal 12.40")
+        self.assertTrue(r["approved"])
+        self.assertEqual(r["category"], "Medical")
+
+    def test_train_ticket_is_transport(self):
+        r = classify("NATIONAL RAILWAY\nTrain ticket Chennai to Coimbatore\nTotal 45.00")
+        self.assertTrue(r["approved"])
+        self.assertEqual(r["category"], "Transportation")
+
+    def test_tie_goes_to_not_essential(self):
+        # One essential word and one non-essential word: do not unlock.
+        r = classify("RECEIPT\nhospital cafe sandwich\nTotal 8.00")
+        self.assertFalse(r["approved"])
+        self.assertLess(r["confidence"], 0.95)
+
+    def test_plain_bills_still_pass(self):
+        for text in [
+            "CITY CARE PHARMACY\nParacetamol 4.80\nPrescription fee 3.00\nTotal Due: 20.20",
+            "STATE ELECTRICITY BOARD\nUnits 320 kWh\nTotal 145.20",
+            "GREEN VALLEY APARTMENTS\nMonthly rent December\nTotal 1200.00",
+            "AMRITA UNIVERSITY\nSemester tuition fee\nTotal 2000.00",
+        ]:
+            self.assertTrue(classify(text)["approved"], text)
+
+
 class TestDemoReceipts(unittest.TestCase):
     """The sample bills in demo/ must give the results the README promises."""
 
