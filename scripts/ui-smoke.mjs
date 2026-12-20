@@ -104,6 +104,8 @@ await step("07b-png-receipt-approved", async () => {
 await step("08-strict-balance", async () => {
   await page.goto(WEB + "/savings/strict");
   await page.getByText("$140.00").first().waitFor();
+  await page.getByText("Paid out").waitFor();
+  await page.getByText("Lock ends", { exact: true }).waitFor();
 });
 
 await step("09-savings", async () => {
@@ -121,7 +123,15 @@ await step("10-history", async () => {
 
 await step("11-notifications", async () => {
   await page.goto(WEB + "/notifications");
-  await page.waitForLoadState("networkidle");
+  // Unread ones keep a "New" label on this visit, even after they are marked read.
+  await page.getByText("Withdrawal approved").first().waitFor();
+  await page.getByText("New", { exact: true }).first().waitFor();
+  // Opening the page marks them read, so the bell count goes to zero.
+  await page.getByRole("link", { name: "0 notifications" }).waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, "11a-notifications-list.png"), fullPage: true });
+  await page.getByRole("button", { name: "Clear all" }).click();
+  await page.getByRole("button", { name: "Delete all" }).click();
+  await page.getByText("No notifications").waitFor();
 });
 
 await step("12-settings", async () => {
