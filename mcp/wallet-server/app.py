@@ -145,8 +145,12 @@ def _now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+LABELS = {"MAIN_WALLET": "your wallet", "NORMAL_SAVINGS": "normal savings", "STRICT_SAVINGS": "strict savings"}
+
+
 def _label(account: str) -> str:
-    return account.replace("_", " ").title()
+    """Account name as the app shows it, for messages and history."""
+    return LABELS.get(account, account.replace("_", " ").lower())
 
 
 def _lock_balance(cursor, account: str, user_id: str) -> Decimal:
@@ -154,7 +158,7 @@ def _lock_balance(cursor, account: str, user_id: str) -> Decimal:
     cursor.execute(f'SELECT balance FROM "{table}" WHERE "userId" = %s FOR UPDATE;', (user_id,))
     row = cursor.fetchone()
     if not row:
-        raise AccountNotFound(f"{_label(account)} account not found for this user")
+        raise AccountNotFound(f"No {_label(account).removeprefix('your ')} account found for this user")
     return Decimal(row["balance"])
 
 
