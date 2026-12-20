@@ -124,7 +124,7 @@ describe("wallet and savings", () => {
   });
 
   it("passes on 'not enough money' from the wallet service as 409", async () => {
-    stub.handlers["/transfer"] = () => ({ status: 409, body: { detail: "Not enough money in Main Wallet. Available: $1.00" } });
+    stub.handlers["/transfer"] = () => ({ status: 409, body: { detail: "Not enough money in your wallet. Available: $1.00" } });
     const res = await request(app).post("/api/v1/wallet/withdraw").set(auth).send({ amount: 50 });
     expect(res.status).toBe(409);
     expect(res.body.message).toContain("Not enough money");
@@ -218,7 +218,7 @@ describe("strict savings withdrawal", () => {
   });
 
   it("not enough money at payout time turns into a rejection", async () => {
-    stub.handlers["/transfer"] = () => ({ status: 409, body: { detail: "Not enough money in Strict Savings. Available: $0.00" } });
+    stub.handlers["/transfer"] = () => ({ status: 409, body: { detail: "Not enough money in strict savings. Available: $0.00" } });
     const id = await startWithdrawal(100);
     const res = await upload(id);
     expect(res.body.data.decision).toBe("REJECTED");
