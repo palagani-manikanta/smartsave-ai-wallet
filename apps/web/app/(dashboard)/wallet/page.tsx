@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { ArrowUpRight, CreditCard, Plus, AlertCircle } from "lucide-react";
-import { WalletCard } from "@/components/shared/Cards";
+import { AccountCard, StatBox } from "@/components/shared/Cards";
 import { BalanceDisplay } from "@/components/shared/Typography";
 import { ActionButton, Button } from "@/components/shared/Button";
 import { TransactionList } from "@/components/shared/Lists";
@@ -80,7 +80,7 @@ export default function WalletPage() {
   return (
     <div className="px-4 py-4 flex flex-col gap-6">
       {/* ── Wallet card ─────────────────────────────────────────── */}
-      <WalletCard balance={wallet.balance}>
+      <AccountCard tone="wallet">
         <div className="flex flex-col gap-6">
           <div className="flex items-center gap-2">
             <CreditCard size={14} className="text-white/70" strokeWidth={1.5} />
@@ -100,18 +100,12 @@ export default function WalletPage() {
             <ActionButton icon={<ArrowUpRight size={20} />} label="Send out" onClick={() => setModalType("SEND")} />
           </div>
         </div>
-      </WalletCard>
+      </AccountCard>
 
       {/* ── Last 30 days ────────────────────────────────────────── */}
       <section className="grid grid-cols-2 gap-3">
-        <div className="rounded-xl border border-border-subtle bg-bg-surface p-4">
-          <p className="text-xs text-text-tertiary">In, last 30 days</p>
-          <p className="text-lg font-semibold text-text-primary number-font mt-1">{formatCurrency(moneyIn)}</p>
-        </div>
-        <div className="rounded-xl border border-border-subtle bg-bg-surface p-4">
-          <p className="text-xs text-text-tertiary">Out, last 30 days</p>
-          <p className="text-lg font-semibold text-text-primary number-font mt-1">{formatCurrency(moneyOut)}</p>
-        </div>
+        <StatBox label="In, last 30 days" value={formatCurrency(moneyIn)} />
+        <StatBox label="Out, last 30 days" value={formatCurrency(moneyOut)} />
       </section>
 
       {/* ── Recent transactions ─────────────────────────────────── */}
