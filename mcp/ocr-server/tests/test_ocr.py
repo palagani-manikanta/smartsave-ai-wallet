@@ -27,6 +27,13 @@ class TestExtractFields(unittest.TestCase):
         self.assertEqual(fields["merchant"], "Random shop line")
         self.assertEqual(fields["amount"], "99.99")
 
+    def test_no_date_on_document_gives_none(self):
+        # Before, a missing date became today's date, which looked like it was read from the bill.
+        self.assertIsNone(extract_fields("Corner shop\nTotal 4.00")["date"])
+
+    def test_date_with_ocr_space_is_joined(self):
+        self.assertEqual(extract_fields("Date: 2026-11 -03\nTotal 4.00")["date"], "2026-11-03")
+
     def test_thousands_separator(self):
         fields = extract_fields("School receipt\nDate of Payment: 10-06-2022\nTotal $92,000")
         self.assertEqual(fields["amount"], "92000.00")
@@ -139,6 +146,36 @@ class TestDemoImageReceipts(unittest.TestCase):
         self.assertEqual(result["method"], "ocr")
         self.assertEqual(result["fields"]["amount"], "20.20")
         self.assertTrue(result["amountFound"])
+        self.assertIn("PHARMACY", result["rawText"].upper())
+
+    def _photo(self, angle):
+        """The demo PNG on a darker background, turned like a hand-held phone photo."""
+        import cv2
+        import numpy as np
+
+        img = cv2.imread(os.path.join(DEMO_DIR, "pharmacy_receipt.png"), cv2.IMREAD_GRAYSCALE)
+        h, w = img.shape
+        canvas = np.full((h + 240, w + 240), 120, np.uint8)
+        canvas[120:120 + h, 120:120 + w] = img
+        m = cv2.getRotationMatrix2D((canvas.shape[1] / 2, canvas.shape[0] / 2), angle, 1.0)
+        return cv2.warpAffine(canvas, m, (canvas.shape[1], canvas.shape[0]), borderValue=120)
+
+    def test_skew_is_measured(self):
+        from app import estimate_skew
+
+        for angle in (-12, -4, 0, 7):
+            self.assertAlmostEqual(estimate_skew(self._photo(angle)), -angle, delta=0.5)
+
+    def test_tilted_photo_is_straightened_before_ocr(self):
+        import cv2
+
+        # Without deskewing, Tesseract read no words at all from this image.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "tilted.jpg")
+            cv2.imwrite(path, self._photo(12))
+            result = process_file_path(path)
+        self.assertTrue(result["success"], result.get("error"))
+        self.assertEqual(result["fields"]["amount"], "20.20")
         self.assertIn("PHARMACY", result["rawText"].upper())
 
     def test_scanned_pdf_without_text_layer(self):

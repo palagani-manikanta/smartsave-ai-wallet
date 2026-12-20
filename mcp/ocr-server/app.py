@@ -4,7 +4,6 @@ import sys
 import tempfile
 import logging
 from typing import Any, Dict, List, Optional, Tuple
-from datetime import datetime
 
 import cv2
 import numpy as np
@@ -34,22 +33,47 @@ for path in TESSERACT_PATHS:
 
 # ── Preprocessing Engine ───────────────────────────────────────────
 
+def estimate_skew(gray: np.ndarray, max_angle: float = 20.0) -> float:
+    """Angle in degrees that makes the text lines horizontal (0 if unsure).
+
+    Phone photos of bills are often a few degrees off, and Tesseract loses most
+    words past about 10 degrees. We try angles and keep the one where the rows of
+    text pixels are sharpest (largest variance of the row sums).
+    """
+    scale = 800 / max(gray.shape)
+    small = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else gray
+    ink = cv2.adaptiveThreshold(small, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 31, 15)
+    if cv2.countNonZero(ink) < 50:
+        return 0.0
+    h, w = ink.shape
+    center = (w / 2, h / 2)
+
+    def score(angle: float) -> float:
+        m = cv2.getRotationMatrix2D(center, angle, 1.0)
+        rotated = cv2.warpAffine(ink, m, (w, h), flags=cv2.INTER_NEAREST, borderValue=0)
+        return float(np.var(rotated.sum(axis=1, dtype=np.float64)))
+
+    coarse = max(np.arange(-max_angle, max_angle + 0.5, 1.0), key=score)
+    best = max(np.arange(coarse - 1.0, coarse + 1.01, 0.1), key=score)
+    return float(round(best, 1))
+
+
+def deskew(gray: np.ndarray) -> np.ndarray:
+    angle = estimate_skew(gray)
+    if abs(angle) < 0.3:
+        return gray
+    h, w = gray.shape
+    m = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)
+    # Fill the new corners with the paper colour so they do not look like ink.
+    return cv2.warpAffine(gray, m, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+
+
 def preprocess_image(img: np.ndarray) -> np.ndarray:
-    """Clean up a BGR or grayscale image for OCR using OpenCV."""
-    # 1. Grayscale conversion
+    """Grayscale, straighten, denoise and binarize a BGR or grayscale image for OCR."""
     gray = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-
-    # 2. Noise removal using median blur
+    gray = deskew(gray)
     blur = cv2.medianBlur(gray, 3)
-
-    # 3. Thresholding (Binarization using Otsu's thresholding)
-    thresh = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
-
-    # 4. Normalization
-    norm_img = np.zeros((thresh.shape[0], thresh.shape[1]))
-    final_img = cv2.normalize(thresh, norm_img, 0, 255, cv2.NORM_MINMAX)
-
-    return final_img
+    return cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
 
 def ocr_image(img: np.ndarray) -> Tuple[str, Optional[float]]:
     """Run Tesseract once and return (text, confidence from 0 to 1).
@@ -89,9 +113,10 @@ def render_pdf_pages(file_path: str, max_pages: int) -> List[np.ndarray]:
 
 def extract_fields(text: str, default_amount: Optional[float] = None) -> Dict[str, Any]:
     """Parse text using regex filters to extract merchant, date, and amount."""
-    fields = {
+    # date stays None when the document has none. Do not guess one.
+    fields: Dict[str, Any] = {
         "merchant": "Unknown Merchant",
-        "date": datetime.today().strftime("%Y-%m-%d"),
+        "date": None,
         "amount": "0.00"
     }
 
@@ -114,14 +139,15 @@ def extract_fields(text: str, default_amount: Optional[float] = None) -> Dict[st
 
     # 2. Extract Date
     date_patterns = [
-        r'\b\d{2}[-/]\d{2}[-/]\d{4}\b',  # DD/MM/YYYY or MM/DD/YYYY
-        r'\b\d{4}[-/]\d{2}[-/]\d{2}\b',  # YYYY-MM-DD
+        r'\b\d{2} ?[-/] ?\d{2} ?[-/] ?\d{4}\b',  # DD/MM/YYYY or MM/DD/YYYY
+        r'\b\d{4} ?[-/] ?\d{2} ?[-/] ?\d{2}\b',  # YYYY-MM-DD
         r'\b\d{2} [A-Za-z]{3,9} \d{4}\b',  # DD MMM YYYY
     ]
     for pattern in date_patterns:
         match = re.search(pattern, text)
         if match:
-            fields["date"] = match.group(0)
+            # OCR often puts a space next to a separator: "2026-11 -03".
+            fields["date"] = match.group(0).replace(" ", "")
             break
 
     amount = find_amount(text)
