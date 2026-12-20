@@ -39,6 +39,7 @@ A bill is only approved if its total is at least the amount you withdraw, and ea
 back one withdrawal. Use **Reset demo** to use the same bills again.
 
 You can also upload your own photo or scan (PNG, JPG) or a PDF, with or without a text layer.
+Photos taken at a slight angle (up to about 20 degrees) are straightened before OCR.
 
 ## What works
 
@@ -52,7 +53,8 @@ Checked end to end with `scripts/smoke-test.sh` (API) and `scripts/ui-smoke.mjs`
 - Strict withdrawal after the lock end date: paid out at once, no bill needed
 - History of all transactions, including blocked withdrawals. A move between two of your
   own accounts shows as one line
-- Notifications, mark all as read
+- Notifications: new ones are marked when you open the page, clear all (asks first)
+- Every page checks sign-in on the server and sends you to `/sign-in` if you are signed out
 
 Money safety:
 
@@ -155,7 +157,8 @@ GitHub Actions runs all of these, plus `docker compose up` with the smoke test, 
   "classified as essential" in their text. Common receipt words such as "fee", "tax" or "VISA"
   do not count.
 - The bill total is read with simple patterns ("Total Due", "Amount", or the largest number).
-  A photo that OCR reads badly may be refused for "no total found".
+  A photo that OCR reads badly may be refused for "no total found". Straightening was tested on
+  generated photos (tilt, shadow, slight perspective, blur), not yet on real phone photos.
 - The "same bill" check compares exact file bytes. A re-saved or re-photographed copy of a bill
   is a different file.
 - For scanned PDFs only the first 5 pages are read (`OCR_MAX_PDF_PAGES`).

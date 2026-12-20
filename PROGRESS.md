@@ -162,6 +162,58 @@ Continued from commit b795edf. Its CI run failed only because GitHub returned 50
 4. UI pass on Notifications, Savings overview, Strict savings pages.
 5. Try OCR on a few real phone photos of bills (deskew if needed).
 
+## Night 4 (2026-12-21)
+
+Continued from commit fefdebc (CI was green on it, all jobs).
+
+### Done
+
+- **Clerk deprecation**: `createRouteMatcher` is gone. The `(dashboard)` layout is now a server
+  component that redirects to `/sign-in` when there is no Clerk session (or no demo cookie in demo
+  mode). Middleware only makes `auth()` work. The client layout moved to `components/layout/DashboardShell.tsx`.
+- **Re-renders**: pages read the whole Zustand store, so any update re-rendered every page. New
+  `useStoreFields(...)` picks fields with a shallow compare; all 8 pages use it.
+- **OCR, tilted photos**: Tesseract read nothing from a bill photo turned 12 degrees. The skew is
+  now measured (row profile of the ink, -20 to 20 degrees) and the image straightened first.
+- **OCR, invented date**: a bill with no date got today's date. Now `null`. "2026-11 -03" is joined.
+  The AI service accepts `null` merchant and date (it would have answered 422), and Gemini is
+  told the date was not found.
+- **UI**: Strict savings page rewritten plainly; it showed invented July/August 2026 dates when
+  dates were missing. Notifications page keeps unread ones labelled "New", Clear all asks first,
+  no "Real-time" claim. One `AccountCard` replaces three copies (one had a fake "**** 4291").
+  History rows are no longer buttons that do nothing. Removed unused animation variants and CSS.
+- **Wallet service text**: "Main Wallet"/"Strict Savings" became "your wallet"/"strict savings".
+
+### Tested tonight
+
+- API tests 41 passed. Python: OCR 19 (4 new), AI 22 (1 new), wallet 11 passed.
+  The new tilted-photo test fails without the deskew step (checked).
+- Typecheck, API build and `next build` (demo mode) pass. `next build` with Clerk mode and
+  placeholder keys also passes; signed out, `/`, `/wallet` and `/savings/strict` redirect to
+  `/sign-in` and no deprecation warning is printed.
+- OCR on 8 generated photo-like bills (flat, 4/8/12 degree tilt, shadow, shadow + tilt,
+  perspective, blur + tilt): before, 7 of 8 found the total and the 12 degree one read no words;
+  now all 8 find the total and 12 or 13 of 13 key words. About 0.3 s each.
+- All 5 services on this machine with PostgreSQL 16: `scripts/smoke-test.sh` 16/16;
+  `scripts/ui-smoke.mjs` 15 steps (now also checks the Strict page figures, the "New" label, the
+  bell count going to 0 and Clear all). Looked at screenshots of Strict savings, Notifications, Wallet.
+
+### Still broken or not done
+
+- Real Clerk sign-in not tested with real keys (only the signed-out redirect). Gemini not called for real.
+- OCR straightening tested only on generated photos, not real phone photos.
+- `start-dev.ps1` not run on Windows.
+- Each strict withdrawal makes two notifications ("Document needed", then the result). Noisy but correct.
+- `docs/blueprint` describes the original plan and differs from the code in places.
+
+### Next steps (in order)
+
+1. Check CI on tonight's push.
+2. Real Clerk sign-in with test keys.
+3. Try OCR on real phone photos of bills.
+4. Test `start-dev.ps1` on Windows.
+5. Consider dropping the "Document needed" notification (the upload page already says it).
+
 ## Env variables to set for real keys
 
 In `.env` at the repo root (see `.env.example`):
