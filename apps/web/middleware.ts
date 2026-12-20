@@ -1,25 +1,12 @@
 import "./env-bootstrap";
-import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
-import { NextRequest, NextResponse } from "next/server";
-import { IS_DEMO, DEMO_COOKIE } from "./lib/demo";
+import { clerkMiddleware } from "@clerk/nextjs/server";
+import { NextResponse } from "next/server";
+import { IS_DEMO } from "./lib/demo";
 
-const isPublicRoute = createRouteMatcher(["/sign-in(.*)", "/sign-up(.*)"]);
-
-/** Demo mode: pages need the demo cookie, set by "Continue as demo user" on /sign-in. */
-function demoMiddleware(request: NextRequest) {
-  if (isPublicRoute(request) || request.cookies.get(DEMO_COOKIE)?.value === "1") {
-    return NextResponse.next();
-  }
-  return NextResponse.redirect(new URL("/sign-in", request.url));
-}
-
-const authMiddleware = clerkMiddleware(async (auth, request) => {
-  if (!isPublicRoute(request)) {
-    await auth.protect();
-  }
-});
-
-export default IS_DEMO ? demoMiddleware : authMiddleware;
+// Clerk's middleware only makes the session readable with auth(). It does not decide
+// who may see a page: app/(dashboard)/layout.tsx does that, and the API checks every call.
+// Demo mode has no Clerk, so the middleware does nothing.
+export default IS_DEMO ? () => NextResponse.next() : clerkMiddleware();
 
 export const config = {
   matcher: [

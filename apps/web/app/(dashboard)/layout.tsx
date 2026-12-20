@@ -1,63 +1,20 @@
-"use client";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { auth } from "@clerk/nextjs/server";
+import { DashboardShell } from "@/components/layout/DashboardShell";
+import { IS_DEMO, DEMO_COOKIE } from "@/lib/demo";
 
-import React from "react";
-import { Loader2 } from "lucide-react";
-import { TopBar } from "@/components/layout/TopBar";
-import { BottomNavigation } from "@/components/layout/BottomNavigation";
-import { useSmartSaveStore } from "@/store/use-smartsave-store";
-import { IS_DEMO } from "@/lib/demo";
-import { DemoBanner } from "@/components/auth/DemoBanner";
-
-export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const status = useSmartSaveStore((s) => s.status);
-  const lastError = useSmartSaveStore((s) => s.lastError);
-  const firstName = useSmartSaveStore((s) => s.user.firstName);
-  const avatarUrl = useSmartSaveStore((s) => s.user.avatarUrl);
-  const total = useSmartSaveStore((s) => s.wallet.balance + s.normalSavings.balance + s.strictSavings.balance);
-  const unread = useSmartSaveStore((s) => s.notifications.filter((n) => !n.read).length);
-  const fetchData = useSmartSaveStore((s) => s.fetchData);
-
-  // Never show balances before the real data has loaded.
-  if (status !== "ready") {
-    return (
-      <div className="min-h-dvh flex flex-col items-center justify-center gap-3 px-6 text-center">
-        {status === "error" ? (
-          <>
-            <p className="text-text-primary font-medium">Could not load your wallet</p>
-            <p className="text-sm text-text-secondary max-w-xs">{lastError}</p>
-            <button
-              type="button"
-              className="mt-2 text-sm font-medium text-accent-primary-light underline"
-              onClick={() => {
-                useSmartSaveStore.setState({ status: "loading" });
-                fetchData()
-                  .then(() => useSmartSaveStore.setState({ status: "ready", lastError: null }))
-                  .catch((err: Error) => useSmartSaveStore.setState({ status: "error", lastError: err.message }));
-              }}
-            >
-              Try again
-            </button>
-          </>
-        ) : (
-          <>
-            <Loader2 className="animate-spin text-text-tertiary" size={22} />
-            <p className="text-sm text-text-tertiary">Loading your wallet...</p>
-          </>
-        )}
-      </div>
-    );
+/**
+ * Every page in the app is behind this check. It runs on the server for each request.
+ * The data itself is protected by the API, which checks the token on every call.
+ */
+export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
+  if (IS_DEMO) {
+    // Demo mode: "Continue as demo user" on /sign-in sets this cookie.
+    if ((await cookies()).get(DEMO_COOKIE)?.value !== "1") redirect("/sign-in");
+  } else {
+    const { userId } = await auth();
+    if (!userId) redirect("/sign-in");
   }
-
-  return (
-    <>
-      <TopBar totalBalance={total} notificationCount={unread} userName={firstName} avatarUrl={avatarUrl} />
-
-      <div className="pt-top-bar min-h-dvh" style={{ paddingBottom: "calc(72px + env(safe-area-inset-bottom))" }}>
-        {IS_DEMO && <DemoBanner />}
-        {children}
-      </div>
-
-      <BottomNavigation />
-    </>
-  );
+  return <DashboardShell>{children}</DashboardShell>;
 }
