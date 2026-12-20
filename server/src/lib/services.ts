@@ -57,7 +57,7 @@ export interface OcrResult {
   /** "text" = read exactly, "ocr" = read from an image or a scanned PDF. */
   method?: "text" | "ocr";
   pages: number;
-  fields: { merchant: string; date: string; amount: string };
+  fields: { merchant: string; date: string | null; amount: string };
   /** False when fields.amount is only the default we sent (no total printed on the bill). */
   amountFound?: boolean;
   error?: string;
