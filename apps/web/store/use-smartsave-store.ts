@@ -27,7 +27,7 @@ export interface VerificationResult {
   reasoning: string;
   category: string;
   model: string;
-  ocr: { success: boolean; fields?: { merchant?: string; amount?: string; date?: string } };
+  ocr: { success: boolean; fields?: { merchant?: string; amount?: string; date?: string | null } };
 }
 
 type LoadStatus = "idle" | "loading" | "ready" | "error";
