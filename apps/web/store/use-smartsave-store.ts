@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { useShallow } from "zustand/react/shallow";
 import type {
   User,
   WalletAccount,
@@ -282,3 +283,17 @@ export const useSmartSaveStore = create<SmartSaveState>()((set, get) => {
     },
   };
 });
+
+/**
+ * Read a few fields from the store. The component re-renders only when one of
+ * these fields changes, not on every store update.
+ */
+export function useStoreFields<K extends keyof SmartSaveState>(...keys: K[]): Pick<SmartSaveState, K> {
+  return useSmartSaveStore(
+    useShallow((s) => {
+      const picked = {} as Pick<SmartSaveState, K>;
+      for (const k of keys) picked[k] = s[k];
+      return picked;
+    })
+  );
+}

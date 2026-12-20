@@ -8,12 +8,11 @@ import { BalanceDisplay } from "@/components/shared/Typography";
 import { ActionButton, Button } from "@/components/shared/Button";
 import { TransactionList } from "@/components/shared/Lists";
 import { Modal } from "@/components/shared/Overlays";
-import { useSmartSaveStore } from "@/store/use-smartsave-store";
+import { useSmartSaveStore, useStoreFields } from "@/store/use-smartsave-store";
 import { formatCurrency } from "@/lib/format";
 
 export default function NormalSavingsPage() {
-  const { wallet, normalSavings, transactions, depositToNormalSavings, withdrawFromNormalSavings } =
-    useSmartSaveStore();
+  const { wallet, normalSavings, transactions, depositToNormalSavings, withdrawFromNormalSavings } = useStoreFields("wallet", "normalSavings", "transactions", "depositToNormalSavings", "withdrawFromNormalSavings");
 
   const [isBalanceVisible, setIsBalanceVisible] = useState(true);
   const [modalType, setModalType] = useState<"DEPOSIT" | "WITHDRAW" | null>(null);

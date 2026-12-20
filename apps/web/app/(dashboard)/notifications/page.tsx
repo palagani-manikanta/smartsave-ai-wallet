@@ -7,11 +7,11 @@ import Link from "next/link";
 import { GlassCard } from "@/components/shared/Cards";
 import { NotificationCard } from "@/components/shared/Lists";
 import { Button } from "@/components/shared/Button";
-import { useSmartSaveStore } from "@/store/use-smartsave-store";
+import { useStoreFields } from "@/store/use-smartsave-store";
 import { staggerContainer } from "@/lib/animations";
 
 export default function NotificationsPage() {
-  const { notifications, markNotificationsAsRead, clearNotifications } = useSmartSaveStore();
+  const { notifications, markNotificationsAsRead, clearNotifications } = useStoreFields("notifications", "markNotificationsAsRead", "clearNotifications");
 
   // Mark all as read when entering the page
   useEffect(() => {

@@ -4,12 +4,12 @@ import React from "react";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { Avatar } from "@/components/shared/Typography";
-import { useSmartSaveStore } from "@/store/use-smartsave-store";
+import { useStoreFields } from "@/store/use-smartsave-store";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { IS_DEMO } from "@/lib/demo";
 
 export default function ProfilePage() {
-  const { user, wallet, normalSavings, strictSavings } = useSmartSaveStore();
+  const { user, wallet, normalSavings, strictSavings } = useStoreFields("user", "wallet", "normalSavings", "strictSavings");
 
   const total = wallet.balance + normalSavings.balance + strictSavings.balance;
   const rows = [
