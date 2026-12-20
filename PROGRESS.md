@@ -208,7 +208,7 @@ Continued from commit fefdebc (CI was green on it, all jobs).
 
 ### Next steps (in order)
 
-1. Check CI on tonight's push.
+1. Keep CI green (all 5 jobs passed on commit 5f910c8, including Docker Compose end to end).
 2. Real Clerk sign-in with test keys.
 3. Try OCR on real phone photos of bills.
 4. Test `start-dev.ps1` on Windows.
