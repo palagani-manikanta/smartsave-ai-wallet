@@ -232,13 +232,6 @@
   border: 1px solid hsl(var(--border-subtle));
 }
 
-.glass-strong {
-  background: hsl(var(--bg-surface) / 0.8);
-  border: 1px solid hsl(var(--border-subtle));
-  backdrop-filter: blur(40px);
-  -webkit-backdrop-filter: blur(40px);
-}
-
 /* Account cards use one flat colour each. (The old gradients ended with
    "100" instead of "100%", so browsers dropped them anyway.) */
 .gradient-wallet {
@@ -253,33 +246,10 @@
   background: var(--gradient-strict-via);
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
 .number-font {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
-}
-
-.balance-hidden {
-  filter: blur(8px);
-  user-select: none;
-}
-
-.pb-safe {
-  padding-bottom: calc(env(safe-area-inset-bottom) + 72px);
-}
-
-.pt-safe {
-  padding-top: max(env(safe-area-inset-top), 0px);
-}
-
-/* Glow effects removed for a calmer look; classes kept so old markup still works. */
-.glow-violet,
-.glow-emerald {
-  box-shadow: none;
 }
 
 /* ── App Shell Custom Classes ────────────────────────────────── */
@@ -292,9 +262,3 @@
   background-color: hsl(var(--bg-base));
 }
 
-.page-content {
-  padding-left: 1rem;
-  padding-right: 1rem;
-  padding-top: 1rem;
-  padding-bottom: 6rem;
-}
