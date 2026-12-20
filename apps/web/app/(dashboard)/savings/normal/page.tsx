@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { PiggyBank, Plus, ArrowUpRight, ChevronLeft, AlertCircle } from "lucide-react";
 import Link from "next/link";
-import { SavingsCard } from "@/components/shared/Cards";
+import { AccountCard } from "@/components/shared/Cards";
 import { BalanceDisplay } from "@/components/shared/Typography";
 import { ActionButton, Button } from "@/components/shared/Button";
 import { TransactionList } from "@/components/shared/Lists";
@@ -73,7 +73,7 @@ export default function NormalSavingsPage() {
       </div>
 
       {/* ── Savings Card ────────────────────────────────────────── */}
-      <SavingsCard balance={normalSavings.balance}>
+      <AccountCard tone="savings">
         <div className="flex flex-col gap-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -103,7 +103,7 @@ export default function NormalSavingsPage() {
             />
           </div>
         </div>
-      </SavingsCard>
+      </AccountCard>
 
       {/* ── History ─────────────────────────────────────────────── */}
       <TransactionList
