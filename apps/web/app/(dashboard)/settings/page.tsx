@@ -7,7 +7,7 @@ import { Avatar } from "@/components/shared/Typography";
 import { Modal } from "@/components/shared/Overlays";
 import { Button } from "@/components/shared/Button";
 import { useTheme } from "@/components/providers/ThemeProvider";
-import { useSmartSaveStore } from "@/store/use-smartsave-store";
+import { useSmartSaveStore, useStoreFields } from "@/store/use-smartsave-store";
 import { useSignOut } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -40,7 +40,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export default function SettingsPage() {
   const { resolvedTheme, toggleTheme } = useTheme();
   const handleSignOut = useSignOut();
-  const { user, strictSavings, notifications, updateSettings } = useSmartSaveStore();
+  const { user, strictSavings, notifications, updateSettings } = useStoreFields("user", "strictSavings", "notifications", "updateSettings");
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const [isEndDateModalOpen, setIsEndDateModalOpen] = useState(false);

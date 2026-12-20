@@ -17,11 +17,11 @@ import { BalanceDisplay, Badge } from "@/components/shared/Typography";
 import { ActionButton, Button } from "@/components/shared/Button";
 import { TransactionList } from "@/components/shared/Lists";
 import { Modal } from "@/components/shared/Overlays";
-import { useSmartSaveStore } from "@/store/use-smartsave-store";
+import { useSmartSaveStore, useStoreFields } from "@/store/use-smartsave-store";
 import { formatCurrency } from "@/lib/format";
 
 export default function StrictSavingsDashboardPage() {
-  const { wallet, strictSavings, transactions, depositToStrictSavings } = useSmartSaveStore();
+  const { wallet, strictSavings, transactions, depositToStrictSavings } = useStoreFields("wallet", "strictSavings", "transactions", "depositToStrictSavings");
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);

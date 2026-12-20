@@ -7,13 +7,13 @@ import { BalanceDisplay } from "@/components/shared/Typography";
 import { ActionButton, Button } from "@/components/shared/Button";
 import { TransactionList } from "@/components/shared/Lists";
 import { Modal } from "@/components/shared/Overlays";
-import { useSmartSaveStore } from "@/store/use-smartsave-store";
+import { useSmartSaveStore, useStoreFields } from "@/store/use-smartsave-store";
 import { formatCurrency } from "@/lib/format";
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 export default function WalletPage() {
-  const { wallet, transactions, depositToMain, withdrawFromMain } = useSmartSaveStore();
+  const { wallet, transactions, depositToMain, withdrawFromMain } = useStoreFields("wallet", "transactions", "depositToMain", "withdrawFromMain");
 
   const [isBalanceVisible, setIsBalanceVisible] = useState(true);
   const [modalType, setModalType] = useState<"SEND" | "ADD" | null>(null);

@@ -3,11 +3,11 @@
 import React, { useState } from "react";
 import { TransactionList } from "@/components/shared/Lists";
 import { SearchBar } from "@/components/shared/SearchBar";
-import { useSmartSaveStore } from "@/store/use-smartsave-store";
+import { useStoreFields } from "@/store/use-smartsave-store";
 import { cn } from "@/lib/utils";
 
 export default function HistoryPage() {
-  const { transactions } = useSmartSaveStore();
+  const { transactions } = useStoreFields("transactions");
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<"ALL" | "MAIN" | "SAVINGS" | "STRICT">("ALL");
 

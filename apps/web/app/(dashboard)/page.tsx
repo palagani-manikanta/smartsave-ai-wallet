@@ -4,11 +4,11 @@ import React from "react";
 import Link from "next/link";
 import { ArrowDownLeft, ChevronRight, CreditCard, PiggyBank, Plus, Shield } from "lucide-react";
 import { TransactionList } from "@/components/shared/Lists";
-import { useSmartSaveStore } from "@/store/use-smartsave-store";
+import { useStoreFields } from "@/store/use-smartsave-store";
 import { formatCurrency, formatDate } from "@/lib/format";
 
 export default function DashboardPage() {
-  const { wallet, normalSavings, strictSavings, transactions } = useSmartSaveStore();
+  const { wallet, normalSavings, strictSavings, transactions } = useStoreFields("wallet", "normalSavings", "strictSavings", "transactions");
 
   const total = wallet.balance + normalSavings.balance + strictSavings.balance;
   const lockEnded = new Date() >= new Date(strictSavings.endDate);
