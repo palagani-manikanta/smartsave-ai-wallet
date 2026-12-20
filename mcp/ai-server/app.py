@@ -4,7 +4,6 @@ import json
 import logging
 import time
 import re
-from datetime import datetime
 from typing import Dict, Any, Optional
 from pydantic import BaseModel, Field
 from fastapi import FastAPI, HTTPException
@@ -39,9 +38,9 @@ else:
 # ── Pydantic Request/Response Models ────────────────────────────────
 
 class OCRFields(BaseModel):
-    merchant: str = "Unknown Merchant"
-    date: str = ""
-    amount: str = "0.00"
+    merchant: Optional[str] = "Unknown Merchant"
+    date: Optional[str] = None
+    amount: Optional[str] = "0.00"
 
 class OCRPayload(BaseModel):
     rawText: str = ""
@@ -109,7 +108,7 @@ def local_heuristic_classify(payload: OCRPayload) -> Dict[str, Any]:
     
     # Extract keywords from rawText or fields
     text_corpus = (payload.rawText or "").lower()
-    merchant = (payload.merchant or (payload.fields.merchant if payload.fields else "unknown")).lower()
+    merchant = (payload.merchant or (payload.fields.merchant if payload.fields else None) or "unknown").lower()
 
     # Define classification map — ORDER MATTERS: essential checks run first
     rules = [
@@ -310,9 +309,9 @@ def gemini_classify(payload: OCRPayload) -> Dict[str, Any]:
         return local_heuristic_classify(payload)
 
     # Resolve all available fields — top-level take priority, then nested fields object
-    merchant = payload.merchant or (payload.fields.merchant if payload.fields else "Unknown Merchant")
-    date = payload.date or (payload.fields.date if payload.fields else datetime.today().strftime("%Y-%m-%d"))
-    amount = payload.amount or (payload.fields.amount if payload.fields else "0.00")
+    merchant = payload.merchant or (payload.fields.merchant if payload.fields else None) or "Unknown Merchant"
+    date = payload.date or (payload.fields.date if payload.fields else None) or "not found on the document"
+    amount = payload.amount or (payload.fields.amount if payload.fields else None) or "0.00"
     raw_text = payload.rawText or ""
 
     user_content = f"""Verify the following OCR receipt/invoice metadata and classify the expense:

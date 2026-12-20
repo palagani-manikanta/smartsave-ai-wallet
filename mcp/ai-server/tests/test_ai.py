@@ -155,6 +155,19 @@ class TestHttpApi(unittest.TestCase):
         self.assertTrue(res.json()["approved"])
         self.assertEqual(client.get("/health").json()["status"], "UP")
 
+    def test_missing_ocr_fields_are_accepted(self):
+        # The OCR service sends date: null when the bill has no date.
+        from fastapi.testclient import TestClient
+        from app import app
+
+        client = TestClient(app)
+        res = client.post(
+            "/verify",
+            json={"rawText": "CITY CARE PHARMACY\nPrescription\nTotal 20.20", "fields": {"merchant": None, "date": None, "amount": "20.20"}},
+        )
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(res.json()["category"], "Medical")
+
 
 if __name__ == "__main__":
     unittest.main()
