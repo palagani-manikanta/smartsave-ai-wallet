@@ -42,7 +42,8 @@ export function TopBar({ totalBalance = 0, notificationCount = 0, userName, avat
         <div className="flex flex-col items-center px-3 py-1 rounded-full bg-bg-elevated border border-border-subtle">
           <p className="text-2xs text-text-tertiary leading-none">Total</p>
           <p className="text-sm font-bold text-text-primary number-font">
-            {formatCurrency(totalBalance, { compact: true })}
+            {/* Exact amount; "$1.0K" for $1,025 hid real money. Short form only for big totals. */}
+            {formatCurrency(totalBalance, { compact: totalBalance >= 100_000 })}
           </p>
         </div>
 
