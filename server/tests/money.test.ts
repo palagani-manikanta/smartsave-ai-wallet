@@ -154,6 +154,8 @@ describe("strict savings withdrawal", () => {
     ]);
     const saved = await prisma.verificationRequest.findUniqueOrThrow({ where: { id } });
     expect(saved).toMatchObject({ status: "APPROVED", classification: "ESSENTIAL", category: "Medical" });
+    // One notification per withdrawal: the result. Starting one does not add a second.
+    expect(await prisma.notification.count({ where: { userId: DEMO } })).toBe(1);
     expect(await prisma.notification.count({ where: { userId: DEMO, title: "Withdrawal approved" } })).toBe(1);
   });
 
