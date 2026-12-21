@@ -214,6 +214,55 @@ Continued from commit fefdebc (CI was green on it, all jobs).
 4. Test `start-dev.ps1` on Windows.
 5. Consider dropping the "Document needed" notification (the upload page already says it).
 
+## Night 5 (2026-12-22)
+
+Continued from commit 5bbde23 (CI was green on it, all jobs).
+
+### Done
+
+- **Security update**: `npm audit` flagged Next.js 15.5.20 as critical (remote code execution,
+  cache poisoning and SSRF advisories). Updated to 15.5.29, which clears every advisory against
+  `next` itself. 15.5.31 also exists but was only 7 days old, so I chose the older patch.
+  The image optimizer (`/_next/image`) is now off; the app has no `next/image`.
+- **One notification per strict withdrawal**: the "Document needed" one is gone. The API test
+  now checks there is exactly one notification after an approved withdrawal (it fails on the old code).
+- **Split a deposit**: the two parts are worked out in whole cents, so they always add up to the
+  amount typed (a goal like 500.555 could make them one cent too much). New UI smoke step.
+- **Top bar total**: shows $1,025.00, not "$1.0K". Short form only from $100,000.
+- **Dead styles**: deleted `tailwind.config.ts` (Tailwind v4 never read it), 9 unused animations,
+  4 glow shadows, the `.glass` class, unused button variants and the purple hover glow, the
+  unused `@tailwindcss/typography` package, and font weights 300 and 900. About 300 lines.
+- **BLUEPRINT.md**: now says it is the original plan and points to the README.
+
+### Tested tonight
+
+- API tests 41 passed. Python: OCR 19, AI 22, wallet 11 passed. Typecheck web and API pass.
+  `next build` (demo mode) and API build pass.
+- All 5 services on this machine with PostgreSQL 16: `scripts/smoke-test.sh` 16/16;
+  `scripts/ui-smoke.mjs` 15 steps passed (09-savings now also does a split deposit). Looked at
+  screenshots of Home, Wallet, Savings and the approved withdrawal page.
+- `pip-audit` on the three Python services: no known vulnerabilities.
+
+### Still broken or not done
+
+- Real Clerk sign-in not tested with real keys. Gemini not called for real.
+- OCR straightening tested only on generated photos, not real phone photos.
+- `start-dev.ps1` not run on Windows.
+- `npm audit` still lists (none critical):
+  - `zod` 3.x (high): memory use on huge arrays. The API's schemas have no arrays and the JSON
+    body size is limited, so the risk here is low. The fix needs zod 4 (a breaking change).
+  - `postcss` and `sharp` inside Next.js (high): `postcss` runs only at build time on our own CSS;
+    `sharp` is only used by the image optimizer, which is now off. They go away with a later Next.js.
+  - `swagger-jsdoc` (moderate, through `glob`): only reads our own route files at start up.
+
+### Next steps (in order)
+
+1. Keep CI green.
+2. Real Clerk sign-in with test keys.
+3. Move the API to zod 4 (clears the last high `npm audit` item in our own code).
+4. Try OCR on real phone photos of bills.
+5. Test `start-dev.ps1` on Windows.
+
 ## Env variables to set for real keys
 
 In `.env` at the repo root (see `.env.example`):
