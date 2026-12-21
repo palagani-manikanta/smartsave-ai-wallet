@@ -111,6 +111,17 @@ await step("08-strict-balance", async () => {
 await step("09-savings", async () => {
   await page.goto(WEB + "/savings");
   await page.getByText("Total in savings").waitFor();
+  // Split a deposit: strict savings ($140.00) is filled to the goal, the rest goes to normal savings.
+  // A goal with 3 decimals must still give two parts that add up to the amount typed.
+  await page.getByRole("button", { name: "Split a deposit" }).click();
+  await page.getByLabel("Amount to save").fill("400.10");
+  await page.getByLabel("Strict savings goal").fill("500.555");
+  await page.getByText("$360.56").waitFor();
+  await page.getByText("$39.54").waitFor();
+  await page.getByRole("button", { name: "Save $400.10" }).click();
+  await page.getByText("Saved", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByText("$500.56").first().waitFor();
 });
 
 await step("10-history", async () => {
