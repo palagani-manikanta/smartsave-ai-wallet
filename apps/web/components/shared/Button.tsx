@@ -15,7 +15,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          "bg-accent-primary text-white hover:bg-accent-primary-hover shadow-md hover:shadow-violet",
+          "bg-accent-primary text-white hover:bg-accent-primary-hover",
         secondary:
           "bg-bg-elevated text-text-primary border border-border-default hover:bg-bg-overlay hover:border-border-strong",
         ghost:
@@ -24,10 +24,6 @@ const buttonVariants = cva(
           "bg-error/10 text-error border border-error/30 hover:bg-error/20",
         success:
           "bg-success/10 text-success border border-success/30 hover:bg-success/20",
-        glass:
-          "glass text-text-primary hover:bg-bg-elevated",
-        gradient:
-          "bg-gradient-to-r from-violet-600 to-violet-500 text-white hover:from-violet-700 hover:to-violet-600 shadow-md hover:shadow-violet",
       },
       size: {
         xs: "h-7 px-3 text-xs rounded-full",
