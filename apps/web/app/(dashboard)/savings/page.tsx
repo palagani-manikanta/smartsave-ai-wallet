@@ -27,21 +27,24 @@ export default function SavingsSummaryPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [done, setDone] = useState<{ strictAmt: number; flexibleAmt: number } | null>(null);
 
-  const parsedTotal = parseFloat(totalAmount) || 0;
-  const parsedGoal = parseFloat(strictGoal) || 0;
-  const strictAmt = Math.min(parsedTotal, Math.max(0, parsedGoal - strictSavings.balance));
-  const flexibleAmt = Math.max(0, parsedTotal - strictAmt);
+  // Work in whole cents so the two parts always add up to the amount typed.
+  const toCents = (v: string | number) => Math.max(0, Math.round((Number(v) || 0) * 100));
+  const totalCents = toCents(totalAmount);
+  const strictCents = Math.min(totalCents, Math.max(0, toCents(strictGoal) - toCents(strictSavings.balance)));
+  const parsedTotal = totalCents / 100;
+  const strictAmt = strictCents / 100;
+  const flexibleAmt = (totalCents - strictCents) / 100;
 
   const handleSplit = async () => {
     setErrorMsg("");
     if (parsedTotal <= 0) return setErrorMsg("Enter an amount greater than zero.");
     if (!/^\d+(\.\d{0,2})?$/.test(totalAmount)) return setErrorMsg("Use at most 2 decimal places.");
-    if (parsedTotal > wallet.balance) return setErrorMsg("Not enough money in your wallet.");
+    if (totalCents > toCents(wallet.balance)) return setErrorMsg("Not enough money in your wallet.");
 
     setIsLoading(true);
     // Two separate transfers. If the second one fails, say what already happened.
-    const strictOk = strictAmt > 0 ? await depositToStrictSavings(Number(strictAmt.toFixed(2))) : true;
-    const flexOk = strictOk && flexibleAmt > 0 ? await depositToNormalSavings(Number(flexibleAmt.toFixed(2))) : strictOk;
+    const strictOk = strictAmt > 0 ? await depositToStrictSavings(strictAmt) : true;
+    const flexOk = strictOk && flexibleAmt > 0 ? await depositToNormalSavings(flexibleAmt) : strictOk;
     setIsLoading(false);
 
     if (strictOk && flexOk) {
