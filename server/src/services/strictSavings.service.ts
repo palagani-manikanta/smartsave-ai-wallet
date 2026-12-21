@@ -70,16 +70,10 @@ export class StrictSavingsService {
         where: { userId, status: "PENDING_VERIFICATION", expiresAt: { lte: now } },
         data: { status: "EXPIRED" },
       }),
+      // No notification here: the app goes straight to the upload page, and
+      // the result (approved or blocked) makes its own notification.
       prisma.verificationRequest.create({
         data: { userId, amount, status: "PENDING_VERIFICATION", expiresAt: new Date(now.getTime() + REQUEST_TTL_MS) },
-      }),
-      prisma.notification.create({
-        data: {
-          userId,
-          type: "INFO",
-          title: "Document needed",
-          message: `To withdraw ${fmt(amount)} from strict savings, upload a bill or receipt for an essential expense.`,
-        },
       }),
     ]);
 
