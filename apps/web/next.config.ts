@@ -7,6 +7,9 @@ const apiProxy = (process.env.API_PROXY_URL || "http://localhost:5000").replace(
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  // The app has no next/image. Turning the optimizer off removes the
+  // /_next/image endpoint, where most recent Next.js security advisories were.
+  images: { unoptimized: true },
   async rewrites() {
     return [{ source: "/api/v1/:path*", destination: `${apiProxy}/api/v1/:path*` }];
   },
