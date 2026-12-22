@@ -8,7 +8,7 @@ import { logger } from "@/config/logger";
 export const errorMiddleware = (err: Error, _req: Request, res: Response, _next: NextFunction): void => {
   if (err instanceof ZodError) {
     const errors: Record<string, string[]> = {};
-    for (const issue of err.errors) {
+    for (const issue of err.issues) {
       const field = issue.path.join(".") || "body";
       (errors[field] ??= []).push(issue.message);
     }
