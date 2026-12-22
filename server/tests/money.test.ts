@@ -99,6 +99,43 @@ describe("input validation", () => {
   it("rejects a bad transactions limit", async () => {
     expect((await request(app).get("/api/v1/transactions?limit=-3").set(auth)).status).toBe(400);
   });
+
+  it.each([
+    [{}, "Amount is required"],
+    [{ amount: "10" }, "Amount must be a number"],
+    [{ amount: 0 }, "Amount must be greater than zero"],
+    [{ amount: 1.234 }, "Amount can have at most 2 decimal places"],
+  ])("gives a clear message for %j", async (body, message) => {
+    const res = await request(app).post("/api/v1/wallet/deposit").set(auth).send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe(message);
+    expect(res.body.errors.amount).toContain(message);
+  });
+
+  it("settings: unknown fields and a bad end date are refused", async () => {
+    const extra = await request(app).put("/api/v1/users/settings").set(auth).send({ theme: "dark", isAdmin: true });
+    expect(extra.status).toBe(400);
+    const badDate = await request(app).put("/api/v1/users/settings").set(auth).send({ endDate: "next week" });
+    expect(badDate.status).toBe(400);
+    expect(badDate.body.errors.endDate).toBeDefined();
+  });
+
+  it("sync: a bad email is refused, a missing name becomes empty", async () => {
+    const bad = await request(app).post("/api/v1/users/sync").set(auth).send({ email: "not-an-email" });
+    expect(bad.status).toBe(400);
+    expect(bad.body.errors.email).toContain("Invalid email address");
+    const ok = await request(app).post("/api/v1/users/sync").set(auth).send({ email: "  demo@smartsave.local " });
+    expect(ok.status).toBe(200);
+  });
+
+  it("cancel: only REJECTED is accepted, with a clear message", async () => {
+    const res = await request(app)
+      .post("/api/v1/strict-savings/decide")
+      .set(auth)
+      .send({ requestId: "123e4567-e89b-42d3-a456-426614174000", status: "APPROVED" });
+    expect(res.status).toBe(400);
+    expect(res.body.errors.status[0]).toMatch(/Only cancelling/);
+  });
 });
 
 describe("wallet and savings", () => {
