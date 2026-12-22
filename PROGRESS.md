@@ -263,6 +263,49 @@ Continued from commit 5bbde23 (CI was green on it, all jobs).
 4. Try OCR on real phone photos of bills.
 5. Test `start-dev.ps1` on Windows.
 
+## Night 6 (2026-12-23)
+
+Continued from commit 85febb3 (CI was green on it, all jobs).
+
+### Done
+
+- **zod 3 -> 4** in the API. Clears the high `npm audit` advisory for zod. Same rules and the same
+  error messages. 7 new API tests check the messages, the strict settings object, email and the
+  cancel rule. They pass on both zod 3 and zod 4 (checked both).
+- **sharp 0.34.5 -> 0.35.6** inside Next.js (lockfile only; Next 15.5.29 already allows it).
+  Clears the high libvips advisories.
+- **vitest 3 -> 4.1.12** (test only). vitest 3 pulled in `tinypool`, which had two critical
+  advisories. No test or config change was needed. Note: `npm install` with npm 10.9 crashed
+  ("Cannot read properties of null (reading 'edgesOut')") on this change, so the lockfile was
+  made with npm 11.6.2. Plain `npm ci` with npm 10 installs it fine.
+- **docs/blueprint/README.md**: says the files are the original plan and lists how the code differs.
+
+### Tested tonight
+
+- API tests 48 passed (41 before). Python: OCR 19, AI 22, wallet 11 passed.
+  Typecheck and API build pass.
+- All 5 services on this machine with PostgreSQL 16 (`start-dev.sh`): `scripts/smoke-test.sh`
+  16/16; `scripts/ui-smoke.mjs` 15 steps passed. Looked at screenshots of Home and the blocked
+  withdrawal page.
+- `npm audit`: 5 left (4 moderate, 1 high), none critical. Before tonight: 8 (2 critical).
+
+### Still broken or not done
+
+- Real Clerk sign-in not tested with real keys. Gemini not called for real.
+- OCR straightening tested only on generated photos, not real phone photos.
+- `start-dev.ps1` not run on Windows.
+- `npm audit` still lists:
+  - `postcss` inside Next.js (high): build time only, on our own CSS. Needs Next 16 to clear.
+  - `swagger-jsdoc` through `glob`/`minimatch` (moderate): only reads our own route files at start up.
+
+### Next steps (in order)
+
+1. Keep CI green (check the run on tonight's push).
+2. Real Clerk sign-in with test keys.
+3. Try OCR on real phone photos of bills.
+4. Test `start-dev.ps1` on Windows.
+5. Plan the move to Next 16 (clears the last high advisory); not urgent.
+
 ## Env variables to set for real keys
 
 In `.env` at the repo root (see `.env.example`):
