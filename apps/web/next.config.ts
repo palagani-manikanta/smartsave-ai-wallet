@@ -10,6 +10,9 @@ const nextConfig: NextConfig = {
   // The app has no next/image. Turning the optimizer off removes the
   // /_next/image endpoint, where most recent Next.js security advisories were.
   images: { unoptimized: true },
+  // The dev-only "N" badge sat on top of the Home tab in the bottom bar.
+  // Build errors still show as an overlay.
+  devIndicators: false,
   async rewrites() {
     return [{ source: "/api/v1/:path*", destination: `${apiProxy}/api/v1/:path*` }];
   },
