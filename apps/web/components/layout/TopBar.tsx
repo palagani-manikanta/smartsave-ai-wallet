@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { Bell, Sun, Moon, Wallet as WalletIcon } from "lucide-react";
+import { Bell, Sun, Moon, ShieldCheck } from "lucide-react";
 import { useTheme } from "@/components/providers/ThemeProvider";
 import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/lib/format";
@@ -28,15 +28,13 @@ export function TopBar({ totalBalance = 0, notificationCount = 0, userName, avat
       style={{ paddingTop: "env(safe-area-inset-top)" }}
     >
       <div className="flex items-center justify-between h-full px-4">
-        {/* Logo + Greeting */}
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5">
-            <div className="w-7 h-7 rounded-lg bg-accent-primary flex items-center justify-center">
-              <WalletIcon size={14} className="text-white" strokeWidth={2.5} />
-            </div>
-            <p className="text-sm font-semibold text-text-primary leading-tight">{userName || "SmartSave"}</p>
+        {/* Logo: same mark as the sign-in page. The user's initial is in the avatar on the right. */}
+        <Link href="/" className="flex items-center gap-1.5" aria-label="SmartSave home">
+          <div className="w-7 h-7 rounded-lg bg-accent-primary flex items-center justify-center">
+            <ShieldCheck size={15} className="text-white" strokeWidth={2.2} />
           </div>
-        </div>
+          <p className="text-sm font-semibold text-text-primary leading-tight">SmartSave</p>
+        </Link>
 
         {/* Portfolio Balance Chip */}
         <div className="flex flex-col items-center px-3 py-1 rounded-full bg-bg-elevated border border-border-subtle">
