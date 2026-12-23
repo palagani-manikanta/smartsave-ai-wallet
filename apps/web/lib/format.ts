@@ -55,8 +55,14 @@ export function formatAmount(amount: number | string): string {
 
 // ── Date Formatters ───────────────────────────────────────────────
 
-export function formatDate(date: Date | string, format: "short" | "long" | "relative" = "short"): string {
+export function formatDate(date: Date | string, format: "short" | "medium" | "long" | "relative" = "short"): string {
   const d = typeof date === "string" ? new Date(date) : date;
+  if (isNaN(d.getTime())) return "-";
+
+  // "Jan 23, 2027": for narrow columns.
+  if (format === "medium") {
+    return new Intl.DateTimeFormat(DEFAULT_LOCALE, { month: "short", day: "numeric", year: "numeric" }).format(d);
+  }
 
   if (format === "relative") {
     return formatRelativeDate(d);

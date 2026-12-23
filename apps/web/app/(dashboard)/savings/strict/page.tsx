@@ -9,14 +9,9 @@ import { ActionButton, Button } from "@/components/shared/Button";
 import { TransactionList, forAccount } from "@/components/shared/Lists";
 import { Modal } from "@/components/shared/Overlays";
 import { useSmartSaveStore, useStoreFields } from "@/store/use-smartsave-store";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, formatDate } from "@/lib/format";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-function formatDate(iso: string) {
-  const d = new Date(iso);
-  return isNaN(d.getTime()) ? "-" : d.toLocaleDateString("en-GB");
-}
 
 export default function StrictSavingsPage() {
   const { wallet, strictSavings, transactions, depositToStrictSavings } = useStoreFields(
@@ -100,11 +95,11 @@ export default function StrictSavingsPage() {
           <dl className="grid grid-cols-3 gap-3 border-t border-white/10 pt-4 text-xs">
             <div>
               <dt className="text-white/50">Started</dt>
-              <dd className="font-semibold text-white/80 number-font mt-0.5">{formatDate(strictSavings.startDate)}</dd>
+              <dd className="font-semibold text-white/80 number-font mt-0.5">{formatDate(strictSavings.startDate, "medium")}</dd>
             </div>
             <div>
               <dt className="text-white/50">Lock ends</dt>
-              <dd className="font-semibold text-white/80 number-font mt-0.5">{formatDate(strictSavings.endDate)}</dd>
+              <dd className="font-semibold text-white/80 number-font mt-0.5">{formatDate(strictSavings.endDate, "medium")}</dd>
             </div>
             <div>
               <dt className="text-white/50">Days left</dt>
@@ -152,7 +147,7 @@ export default function StrictSavingsPage() {
         isOpen={isDepositOpen}
         onClose={closeDeposit}
         title="Add to strict savings"
-        description={`Moves money from your wallet (${formatCurrency(wallet.balance)} available). It stays locked until ${formatDate(strictSavings.endDate)}.`}
+        description={`Moves money from your wallet (${formatCurrency(wallet.balance)} available). It stays locked until ${formatDate(strictSavings.endDate, "long")}.`}
       >
         <div className="flex flex-col gap-4 mt-2">
           <div className="relative">

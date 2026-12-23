@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Button } from "@/components/shared/Button";
 import { Modal } from "@/components/shared/Overlays";
 import { useSmartSaveStore } from "@/store/use-smartsave-store";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const inputClass =
@@ -90,7 +90,7 @@ export default function SavingsSummaryPage() {
         icon={<Lock size={18} />}
         iconClass="bg-accent-primary/15 text-accent-primary-light"
         title="Strict savings"
-        note={`Locked until ${strictSavings.endDate ? new Date(strictSavings.endDate).toLocaleDateString("en-GB") : "-"}. Withdrawals need a bill for an essential expense.`}
+        note={`Locked until ${strictSavings.endDate ? formatDate(strictSavings.endDate, "long") : "-"}. Withdrawals need a bill for an essential expense.`}
         balance={strictSavings.balance}
       />
 
