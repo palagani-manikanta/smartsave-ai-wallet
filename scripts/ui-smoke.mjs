@@ -128,8 +128,14 @@ await step("10-history", async () => {
   await page.goto(WEB + "/history");
   // A move between two of the user's accounts is one line, not two.
   await page.getByText("Wallet to strict savings").first().waitFor();
+  // Filtered to one account, a move is still one line, not a bare "Transfer out".
   await page.getByRole("button", { name: "Wallet", exact: true }).click();
-  await page.getByText("Transfer out").first().waitFor();
+  await page.getByText("Wallet to strict savings").first().waitFor();
+  if (await page.getByText("Transfer out").count()) throw new Error("history (Wallet filter) shows half of a move");
+  // Searching for the other side's words still finds the move.
+  await page.getByPlaceholder("Search").fill("moved from your wallet");
+  await page.getByText("Wallet to strict savings").first().waitFor();
+  await page.getByPlaceholder("Search").fill("");
 });
 
 await step("11-notifications", async () => {
