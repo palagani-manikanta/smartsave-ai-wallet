@@ -8,6 +8,17 @@ with OCR, classifies it, and approves or refuses the withdrawal.
 This started as a team hackathon project. All money in it is pretend money; there is no
 bank connection.
 
+<table>
+  <tr>
+    <td><img src="docs/screenshots/home.png" width="200" alt="Home: total, three accounts and recent activity"></td>
+    <td><img src="docs/screenshots/strict-savings.png" width="200" alt="Strict savings: locked balance and lock end date"></td>
+    <td><img src="docs/screenshots/withdrawal-approved.png" width="200" alt="A withdrawal approved with a hospital bill"></td>
+    <td><img src="docs/screenshots/withdrawal-blocked.png" width="200" alt="A withdrawal blocked for a gaming invoice"></td>
+  </tr>
+</table>
+
+Screenshots of the demo, taken by `scripts/screenshots.mjs` from the running app.
+
 ## Run it (one command)
 
 You need Docker. No accounts or API keys are needed.
