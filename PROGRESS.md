@@ -306,6 +306,51 @@ Continued from commit 85febb3 (CI was green on it, all jobs).
 4. Test `start-dev.ps1` on Windows.
 5. Plan the move to Next 16 (clears the last high advisory); not urgent.
 
+## Night 7 (2026-12-24)
+
+Continued from commit fbbd40e (CI was green on it, all jobs).
+
+### Done
+
+- **History filters**: with the Wallet, Savings or Strict filter (and on each account page), a move
+  between two accounts showed only one side, as a bare "Transfer out" or "From savings". Now both
+  rows are kept and it shows as one line, for example "Wallet to strict savings". Search matches
+  either side of a move. New helper `forAccount()` in `components/shared/Lists.tsx`.
+- **Top bar**: showed the user's name ("Demo") next to a wallet icon, so it read as the app name.
+  Now it shows "SmartSave" with the same mark as the sign-in page and links home.
+- **Dates**: savings pages used 24/12/2026 while the rest used January 23, 2027. Now one style
+  (Jan 23, 2027 in narrow columns, January 23, 2027 in sentences).
+- **Dev badge**: the Next.js dev "N" badge sat on the Home tab. Turned off (`devIndicators: false`).
+- **README screenshots**: four real screens in `docs/screenshots`, made by `scripts/screenshots.mjs`
+  from the running demo (reset, lock $300, one approved and one blocked withdrawal).
+- **npm audit is clean (0)**: an npm override gives Next.js postcss 8.5.35 instead of 8.4.31
+  (the last high item), and the unused `swagger-jsdoc` is removed (the last moderate items).
+  No Next 16 upgrade was needed. Lockfile made with npm 11.6.2 again; `npm ci` with npm 10 works.
+
+### Tested tonight
+
+- API tests 48 passed. Python: OCR 19, AI 22, wallet 11 passed. Typecheck, API build and
+  `next build` (demo mode) pass. `npm audit`: 0 vulnerabilities.
+- All 5 services on this machine with PostgreSQL 16 (`start-dev.sh`): `scripts/smoke-test.sh`
+  16/16; `scripts/ui-smoke.mjs` 15 steps passed (10-history now checks the Wallet filter keeps a
+  move as one line and that search finds it). `/api-docs` still loads. Looked at screenshots of
+  Home, Wallet, Strict savings, History and the approved and blocked withdrawal pages.
+- Note: running the smoke tests many times in a row hits the API rate limit (600 requests per
+  15 minutes per IP) and the app then says "Too many requests". Restarting the API clears it.
+
+### Still broken or not done
+
+- Real Clerk sign-in not tested with real keys. Gemini not called for real.
+- OCR straightening tested only on generated photos, not real phone photos.
+- `start-dev.ps1` not run on Windows.
+
+### Next steps (in order)
+
+1. Keep CI green (check the run on tonight's push).
+2. Real Clerk sign-in with test keys.
+3. Try OCR on real phone photos of bills.
+4. Test `start-dev.ps1` on Windows.
+
 ## Env variables to set for real keys
 
 In `.env` at the repo root (see `.env.example`):
