@@ -6,7 +6,7 @@ import Link from "next/link";
 import { AccountCard } from "@/components/shared/Cards";
 import { BalanceDisplay } from "@/components/shared/Typography";
 import { ActionButton, Button } from "@/components/shared/Button";
-import { TransactionList } from "@/components/shared/Lists";
+import { TransactionList, forAccount } from "@/components/shared/Lists";
 import { Modal } from "@/components/shared/Overlays";
 import { useSmartSaveStore, useStoreFields } from "@/store/use-smartsave-store";
 import { formatCurrency } from "@/lib/format";
@@ -20,7 +20,6 @@ export default function NormalSavingsPage() {
   const [errorMsg, setErrorMsg] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
-  const savingsTransactions = transactions.filter((t) => t.walletType === "SAVINGS");
 
   const handleAction = async () => {
     setErrorMsg("");
@@ -107,7 +106,7 @@ export default function NormalSavingsPage() {
 
       {/* ── History ─────────────────────────────────────────────── */}
       <TransactionList
-        transactions={savingsTransactions}
+        transactions={forAccount(transactions, "SAVINGS")}
         title="Normal savings history"
         limit={5}
       />

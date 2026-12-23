@@ -5,7 +5,7 @@ import { ArrowUpRight, CreditCard, Plus, AlertCircle } from "lucide-react";
 import { AccountCard, StatBox } from "@/components/shared/Cards";
 import { BalanceDisplay } from "@/components/shared/Typography";
 import { ActionButton, Button } from "@/components/shared/Button";
-import { TransactionList } from "@/components/shared/Lists";
+import { TransactionList, forAccount } from "@/components/shared/Lists";
 import { Modal } from "@/components/shared/Overlays";
 import { useSmartSaveStore, useStoreFields } from "@/store/use-smartsave-store";
 import { formatCurrency } from "@/lib/format";
@@ -109,7 +109,7 @@ export default function WalletPage() {
       </section>
 
       {/* ── Recent transactions ─────────────────────────────────── */}
-      <TransactionList transactions={walletTransactions} title="Wallet history" seeAllHref="/history" limit={5} />
+      <TransactionList transactions={forAccount(transactions, "MAIN")} title="Wallet history" seeAllHref="/history" limit={5} />
 
       {/* ── Add / send modal ────────────────────────────────────── */}
       <Modal

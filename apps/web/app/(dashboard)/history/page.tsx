@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { TransactionList } from "@/components/shared/Lists";
+import { TransactionList, forAccount } from "@/components/shared/Lists";
 import { SearchBar } from "@/components/shared/SearchBar";
 import { useStoreFields } from "@/store/use-smartsave-store";
 import { cn } from "@/lib/utils";
@@ -11,17 +11,15 @@ export default function HistoryPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<"ALL" | "MAIN" | "SAVINGS" | "STRICT">("ALL");
 
-  // Filter transactions
-  const filteredTransactions = transactions.filter((txn) => {
-    const matchesSearch =
-      txn.counterpartyName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      txn.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      txn.type.toLowerCase().includes(searchQuery.toLowerCase());
-
-    const matchesType = activeFilter === "ALL" || txn.walletType === activeFilter;
-
-    return matchesSearch && matchesType;
-  });
+  // Account filter first (keeps both rows of a move), then search. A move
+  // matches the search if either of its rows does, so it stays one line.
+  const query = searchQuery.trim().toLowerCase();
+  const inAccount = forAccount(transactions, activeFilter);
+  const matches = (txn: (typeof transactions)[number]) =>
+    !query ||
+    [txn.counterpartyName, txn.description, txn.type].some((field) => field?.toLowerCase().includes(query));
+  const matchedMoves = new Set(inAccount.filter((t) => t.transferId && matches(t)).map((t) => t.transferId));
+  const filteredTransactions = inAccount.filter((t) => matches(t) || (t.transferId && matchedMoves.has(t.transferId)));
 
   return (
     <div className="px-4 py-4 flex flex-col gap-6">

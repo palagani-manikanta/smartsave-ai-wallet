@@ -6,7 +6,7 @@ import Link from "next/link";
 import { AccountCard, StatBox } from "@/components/shared/Cards";
 import { BalanceDisplay, Badge } from "@/components/shared/Typography";
 import { ActionButton, Button } from "@/components/shared/Button";
-import { TransactionList } from "@/components/shared/Lists";
+import { TransactionList, forAccount } from "@/components/shared/Lists";
 import { Modal } from "@/components/shared/Overlays";
 import { useSmartSaveStore, useStoreFields } from "@/store/use-smartsave-store";
 import { formatCurrency } from "@/lib/format";
@@ -146,7 +146,7 @@ export default function StrictSavingsPage() {
         />
       </section>
 
-      <TransactionList transactions={strictTransactions} title="Strict savings history" />
+      <TransactionList transactions={forAccount(transactions, "STRICT")} title="Strict savings history" />
 
       <Modal
         isOpen={isDepositOpen}

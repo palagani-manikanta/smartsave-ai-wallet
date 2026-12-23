@@ -60,6 +60,18 @@ export function combineMoves(transactions: Transaction[]): ListEntry[] {
   return entries;
 }
 
+/**
+ * Rows for one account's history. A move between two of the user's accounts
+ * keeps both of its rows when either side is this account, so the list can
+ * still show it as one line ("Wallet to strict savings") instead of a bare
+ * "Transfer out".
+ */
+export function forAccount(transactions: Transaction[], account: WalletType | "ALL"): Transaction[] {
+  if (account === "ALL") return transactions;
+  const moves = new Set(transactions.filter((t) => t.transferId && t.walletType === account).map((t) => t.transferId));
+  return transactions.filter((t) => t.walletType === account || (t.transferId && moves.has(t.transferId)));
+}
+
 function MoveItem({ out, into }: { out: Transaction; into: Transaction }) {
   return (
     <div className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl">
