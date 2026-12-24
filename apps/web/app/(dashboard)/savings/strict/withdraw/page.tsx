@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
-import { ChevronLeft, CheckCircle2, XCircle } from "lucide-react";
+import { CheckCircle2, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { PageHeader } from "@/components/shared/Typography";
 import { Button } from "@/components/shared/Button";
 import { useSmartSaveStore, type StrictWithdrawalStart } from "@/store/use-smartsave-store";
 import { formatCurrency } from "@/lib/format";
@@ -66,16 +67,7 @@ export default function StrictWithdrawalPage() {
 
   return (
     <div className="px-4 py-4 flex flex-col gap-5 max-w-md mx-auto">
-      <div className="flex items-center gap-3">
-        <Link
-          href="/savings/strict"
-          aria-label="Back"
-          className="w-9 h-9 rounded-full border border-border-subtle flex items-center justify-center text-text-secondary"
-        >
-          <ChevronLeft size={18} />
-        </Link>
-        <h1 className="text-lg font-semibold text-text-primary">Withdraw from strict savings</h1>
-      </div>
+      <PageHeader back="/savings/strict" title="Withdraw from strict savings" />
 
       <div className="rounded-xl border border-border-default bg-bg-surface px-4 py-3 flex items-center justify-between text-sm">
         <span className="text-text-secondary">Available</span>

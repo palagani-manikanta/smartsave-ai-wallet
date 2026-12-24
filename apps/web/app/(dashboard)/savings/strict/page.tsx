@@ -1,10 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { Lock, Plus, ArrowUpRight, ChevronLeft, AlertCircle } from "lucide-react";
-import Link from "next/link";
+import { Lock, Plus, ArrowUpRight, AlertCircle } from "lucide-react";
 import { AccountCard, StatBox } from "@/components/shared/Cards";
-import { BalanceDisplay, Badge } from "@/components/shared/Typography";
+import { BalanceDisplay, Badge, PageHeader } from "@/components/shared/Typography";
 import { ActionButton, Button } from "@/components/shared/Button";
 import { TransactionList, forAccount } from "@/components/shared/Lists";
 import { Modal } from "@/components/shared/Overlays";
@@ -61,19 +60,7 @@ export default function StrictSavingsPage() {
 
   return (
     <div className="px-4 py-4 flex flex-col gap-6">
-      <div className="flex items-center gap-3 px-1">
-        <Link
-          href="/savings"
-          aria-label="Back to savings"
-          className="w-9 h-9 rounded-full bg-bg-surface border border-border-subtle flex items-center justify-center text-text-secondary"
-        >
-          <ChevronLeft size={16} />
-        </Link>
-        <div>
-          <h1 className="text-xl font-semibold text-text-primary">Strict savings</h1>
-          <p className="text-xs text-text-tertiary">Money you locked until a set date</p>
-        </div>
-      </div>
+      <PageHeader back="/savings" title="Strict savings" subtitle="Money you locked until a set date" />
 
       <AccountCard tone="strict">
         <div className="flex flex-col gap-6">
@@ -116,14 +103,7 @@ export default function StrictSavingsPage() {
 
           <div className="flex items-center gap-4">
             <ActionButton icon={<Plus size={20} />} label="Deposit" onClick={() => setIsDepositOpen(true)} />
-            <Link href="/savings/strict/withdraw" className="flex flex-col items-center gap-2 group">
-              <div className="w-14 h-14 rounded-2xl flex items-center justify-center bg-bg-elevated border border-border-subtle text-accent-primary group-hover:bg-accent-primary group-hover:text-white group-hover:border-accent-primary transition-colors">
-                <ArrowUpRight size={20} />
-              </div>
-              <span className="text-xs font-medium text-text-secondary group-hover:text-text-primary transition-colors">
-                Withdraw
-              </span>
-            </Link>
+            <ActionButton icon={<ArrowUpRight size={20} />} label="Withdraw" href="/savings/strict/withdraw" />
           </div>
         </div>
       </AccountCard>

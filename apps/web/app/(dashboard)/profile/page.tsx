@@ -1,9 +1,7 @@
 "use client";
 
 import React from "react";
-import Link from "next/link";
-import { ChevronLeft } from "lucide-react";
-import { Avatar } from "@/components/shared/Typography";
+import { Avatar, PageHeader } from "@/components/shared/Typography";
 import { useStoreFields } from "@/store/use-smartsave-store";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { IS_DEMO } from "@/lib/demo";
@@ -22,16 +20,7 @@ export default function ProfilePage() {
 
   return (
     <div className="px-4 py-4 flex flex-col gap-6">
-      <div className="flex items-center gap-3 px-1">
-        <Link
-          href="/settings"
-          aria-label="Back to settings"
-          className="w-9 h-9 rounded-full bg-bg-surface border border-border-subtle flex items-center justify-center text-text-secondary"
-        >
-          <ChevronLeft size={16} />
-        </Link>
-        <h1 className="text-xl font-semibold text-text-primary">Profile</h1>
-      </div>
+      <PageHeader back="/settings" title="Profile" />
 
       <section className="flex items-center gap-4 rounded-2xl border border-border-subtle bg-bg-surface p-4">
         <Avatar src={user.avatarUrl} name={`${user.firstName} ${user.lastName}`} size="xl" />
