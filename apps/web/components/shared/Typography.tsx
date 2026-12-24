@@ -2,7 +2,8 @@
 
 import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Eye, EyeOff, TrendingUp } from "lucide-react";
+import Link from "next/link";
+import { ChevronLeft, Eye, EyeOff, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatCurrency, formatPercentage } from "@/lib/format";
 import { balanceRevealVariants } from "@/lib/animations";
@@ -173,6 +174,25 @@ export function Avatar({ src, name, size = "md", className }: AvatarProps) {
       ) : (
         initials
       )}
+    </div>
+  );
+}
+
+/** Page title with a back link, used on every inner page so they line up. */
+export function PageHeader({ back, title, subtitle }: { back: string; title: string; subtitle?: string }) {
+  return (
+    <div className="flex items-center gap-3">
+      <Link
+        href={back}
+        aria-label="Back"
+        className="w-9 h-9 shrink-0 rounded-full bg-bg-surface border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors"
+      >
+        <ChevronLeft size={18} />
+      </Link>
+      <div className="min-w-0">
+        <h1 className="text-xl font-semibold text-text-primary">{title}</h1>
+        {subtitle && <p className="text-xs text-text-tertiary">{subtitle}</p>}
+      </div>
     </div>
   );
 }

@@ -1,10 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { PiggyBank, Plus, ArrowUpRight, ChevronLeft, AlertCircle } from "lucide-react";
-import Link from "next/link";
+import { PiggyBank, Plus, ArrowUpRight, AlertCircle } from "lucide-react";
 import { AccountCard } from "@/components/shared/Cards";
-import { BalanceDisplay } from "@/components/shared/Typography";
+import { BalanceDisplay, PageHeader } from "@/components/shared/Typography";
 import { ActionButton, Button } from "@/components/shared/Button";
 import { TransactionList, forAccount } from "@/components/shared/Lists";
 import { Modal } from "@/components/shared/Overlays";
@@ -58,18 +57,7 @@ export default function NormalSavingsPage() {
   return (
     <div className="px-4 py-4 flex flex-col gap-6">
       {/* ── Header ──────────────────────────────────────────────── */}
-      <div className="flex items-center gap-3 px-1">
-        <Link
-          href="/savings"
-          className="w-9 h-9 rounded-full bg-bg-surface border border-border-subtle flex items-center justify-center text-text-secondary"
-        >
-          <ChevronLeft size={16} />
-        </Link>
-        <div>
-          <h1 className="text-xl font-semibold text-text-primary">Normal savings</h1>
-          <p className="text-xs text-text-tertiary">Take money out any time</p>
-        </div>
-      </div>
+      <PageHeader back="/savings" title="Normal savings" subtitle="Take money out any time" />
 
       {/* ── Savings Card ────────────────────────────────────────── */}
       <AccountCard tone="savings">

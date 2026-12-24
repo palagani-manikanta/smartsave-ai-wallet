@@ -2,7 +2,8 @@
 
 import React, { useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, CheckCircle2, XCircle, FileText, Upload, Loader2, AlertCircle } from "lucide-react";
+import { CheckCircle2, XCircle, FileText, Upload, Loader2, AlertCircle } from "lucide-react";
+import { PageHeader } from "@/components/shared/Typography";
 import { Button } from "@/components/shared/Button";
 import { useSmartSaveStore, type VerificationResult } from "@/store/use-smartsave-store";
 import { formatCurrency } from "@/lib/format";
@@ -105,16 +106,7 @@ export default function DocumentUploadPage() {
   // ── Upload form ───────────────────────────────────────────────
   return (
     <div className="px-4 py-4 flex flex-col gap-5 max-w-md mx-auto">
-      <div className="flex items-center gap-3">
-        <Link
-          href="/savings/strict/withdraw"
-          aria-label="Back"
-          className="w-9 h-9 rounded-full border border-border-subtle flex items-center justify-center text-text-secondary"
-        >
-          <ChevronLeft size={18} />
-        </Link>
-        <h1 className="text-lg font-semibold text-text-primary">Upload a bill</h1>
-      </div>
+      <PageHeader back="/savings/strict/withdraw" title="Upload a bill" />
 
       <p className="text-sm text-text-secondary">
         To withdraw <span className="font-semibold text-text-primary">{formatCurrency(request.amount)}</span> from strict
