@@ -207,8 +207,8 @@ export class StrictSavingsService {
   // ── internals ──────────────────────────────────────────────────
 
   /**
-   * If the payout for this request exists, mark the request APPROVED (once)
-   * and return it. Returns null when no money moved for it.
+   * If the payout for this request exists and the request is not marked
+   * APPROVED yet, mark it (once) and return it. Otherwise return null.
    */
   private static async settleIfPaid(userId: string, requestId: string) {
     const payout = await prisma.transaction.findFirst({
@@ -219,8 +219,8 @@ export class StrictSavingsService {
 
     return prisma.$transaction(async (tx) => {
       const request = await tx.verificationRequest.findFirst({ where: { id: requestId, userId } });
-      if (!request) return null;
-      if (request.status === "APPROVED") return request;
+      // Already approved: nothing to settle (a new upload then gets the usual 409).
+      if (!request || request.status === "APPROVED") return null;
       const updated = await tx.verificationRequest.updateMany({
         where: { id: requestId, status: { in: ["PENDING_VERIFICATION", "VERIFYING", "EXPIRED", "REJECTED"] } },
         data: { status: "APPROVED" },

@@ -361,6 +361,8 @@ describe("payout answer lost (wallet replied after the timeout)", () => {
     });
     expect(await prisma.transaction.count({ where: { userId: DEMO, status: "FAILED" } })).toBe(0);
     expect(await prisma.notification.count({ where: { userId: DEMO, title: "Withdrawal approved" } })).toBe(1);
+    // Once settled, more uploads are refused as for any decided request.
+    expect((await upload(id, "ANOTHER BILL\nTotal: 100.00")).status).toBe(409);
   });
 
   it("a paid request is marked approved, not expired, when the app loads", async () => {
