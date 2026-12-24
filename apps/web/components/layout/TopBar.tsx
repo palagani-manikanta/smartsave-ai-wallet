@@ -2,6 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Bell, Sun, Moon, ShieldCheck } from "lucide-react";
 import { useTheme } from "@/components/providers/ThemeProvider";
 import { cn } from "@/lib/utils";
@@ -16,6 +17,8 @@ interface TopBarProps {
 
 export function TopBar({ totalBalance = 0, notificationCount = 0, userName, avatarUrl }: TopBarProps) {
   const { resolvedTheme, toggleTheme } = useTheme();
+  // Home already shows the total in large type; the chip would repeat it.
+  const showTotal = usePathname() !== "/";
 
   return (
     <header
@@ -36,8 +39,14 @@ export function TopBar({ totalBalance = 0, notificationCount = 0, userName, avat
           <p className="text-sm font-semibold text-text-primary leading-tight">SmartSave</p>
         </Link>
 
-        {/* Portfolio Balance Chip */}
-        <div className="flex flex-col items-center px-3 py-1 rounded-full bg-bg-elevated border border-border-subtle">
+        {/* Total across all accounts (hidden on Home, which shows it already) */}
+        <div
+          className={cn(
+            "flex flex-col items-center px-3 py-1 rounded-full bg-bg-elevated border border-border-subtle",
+            !showTotal && "invisible"
+          )}
+          aria-hidden={!showTotal}
+        >
           <p className="text-2xs text-text-tertiary leading-none">Total</p>
           <p className="text-sm font-bold text-text-primary number-font">
             {/* Exact amount; "$1.0K" for $1,025 hid real money. Short form only for big totals. */}
