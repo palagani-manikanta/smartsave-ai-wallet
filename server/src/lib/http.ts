@@ -11,6 +11,8 @@ export class ServiceCallError extends Error {
   ) {
     super(message);
   }
+  /** True when at least one attempt may have reached the service (it answered, or the call timed out). */
+  reached = false;
 }
 
 interface CallOptions {
@@ -22,7 +24,16 @@ interface CallOptions {
   timeoutMs?: number;
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const backoffMs = (attempt: number) => 250 * 2 ** (attempt - 1);
+
+/** The longest a callService call with these settings can take (all attempts time out). */
+export function callBudgetMs(retries: number, timeoutMs = env.serviceTimeoutMs): number {
+  let total = (retries + 1) * timeoutMs;
+  for (let attempt = 1; attempt <= retries; attempt++) total += backoffMs(attempt);
+  return total;
+}
 
 /**
  * fetch with a timeout and optional retries.
@@ -30,11 +41,17 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 export async function callService<T>({ service, url, init, retries = 0, timeoutMs = env.serviceTimeoutMs }: CallOptions): Promise<T> {
   let lastError: ServiceCallError | undefined;
+  let reached = false;
+  const fail = (err: ServiceCallError) => {
+    err.reached = reached;
+    return err;
+  };
 
   for (let attempt = 0; attempt <= retries; attempt++) {
-    if (attempt > 0) await sleep(250 * 2 ** (attempt - 1));
+    if (attempt > 0) await sleep(backoffMs(attempt));
     try {
       const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+      reached = true;
       const text = await res.text();
       let body: unknown = text;
       try {
@@ -47,15 +64,16 @@ export async function callService<T>({ service, url, init, retries = 0, timeoutM
       lastError = new ServiceCallError(`${service} returned ${res.status}`, service, res.status, body);
       if (![502, 503, 504].includes(res.status)) throw lastError;
     } catch (err) {
-      if (err instanceof ServiceCallError && err.status && ![502, 503, 504].includes(err.status)) throw err;
+      if (err instanceof ServiceCallError && err.status && ![502, 503, 504].includes(err.status)) throw fail(err);
       if (!(err instanceof ServiceCallError)) {
-        const reason = err instanceof Error && err.name === "TimeoutError" ? "timed out" : "unreachable";
-        lastError = new ServiceCallError(`${service} ${reason}`, service);
+        const timedOut = err instanceof Error && err.name === "TimeoutError";
+        if (timedOut) reached = true;
+        lastError = new ServiceCallError(`${service} ${timedOut ? "timed out" : "unreachable"}`, service);
       }
     }
     logger.warn({ service, attempt: attempt + 1, err: lastError?.message }, "Service call failed");
   }
-  throw lastError ?? new ServiceCallError(`${service} failed`, service);
+  throw fail(lastError ?? new ServiceCallError(`${service} failed`, service));
 }
 
 /** Pull a readable message out of a FastAPI error body ({ detail: "..." } or a validation list). */

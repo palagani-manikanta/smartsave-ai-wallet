@@ -1,6 +1,6 @@
 // Clients for the three Python services (wallet, OCR, AI verification).
 import { env } from "@/config/env";
-import { callService, detailOf, ServiceCallError } from "@/lib/http";
+import { callBudgetMs, callService, detailOf, ServiceCallError } from "@/lib/http";
 import { ConflictError, NotFoundError, ServiceUnavailableError, ValidationError } from "@/utils/errors";
 
 export type Account = "MAIN_WALLET" | "NORMAL_SAVINGS" | "STRICT_SAVINGS" | "EXTERNAL";
@@ -25,7 +25,21 @@ export interface TransferResult {
   normalSavingsBalance: number;
 }
 
+/**
+ * The wallet service may have applied a transfer even though no answer came
+ * back. It never commits after deadlineMs, so after that time the transfer's
+ * reference can be looked up to know for sure.
+ */
+export class TransferUncertainError extends ServiceUnavailableError {
+  constructor(public readonly deadlineMs: number) {
+    super("The wallet service did not answer in time. Please check your balance before trying again.");
+  }
+}
+
 export async function transfer(input: TransferInput): Promise<TransferResult> {
+  const retries = input.reference ? 2 : 0;
+  // After this time the wallet service will not commit this transfer any more.
+  const deadlineMs = Date.now() + callBudgetMs(retries);
   try {
     return await callService<TransferResult>({
       service: "wallet-service",
@@ -34,9 +48,9 @@ export async function transfer(input: TransferInput): Promise<TransferResult> {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // Send the amount as a string so no float rounding happens on the way.
-        body: JSON.stringify({ ...input, amount: input.amount.toFixed(2) }),
+        body: JSON.stringify({ ...input, amount: input.amount.toFixed(2), deadlineMs }),
       },
-      retries: input.reference ? 2 : 0,
+      retries,
     });
   } catch (err) {
     if (err instanceof ServiceCallError && err.status) {
@@ -45,6 +59,7 @@ export async function transfer(input: TransferInput): Promise<TransferResult> {
       if (err.status === 409) throw new ConflictError(message);
       if (err.status >= 400 && err.status < 500) throw new ValidationError(message);
     }
+    if (err instanceof ServiceCallError && err.reached) throw new TransferUncertainError(deadlineMs);
     throw new ServiceUnavailableError("The wallet service is not responding. No money was moved. Please try again.");
   }
 }
