@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { motion } from "framer-motion";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Loader2 } from "lucide-react";
@@ -90,44 +91,41 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 
 Button.displayName = "Button";
 
-// ── Action Button (for wallet actions) ───────────────────────────
+// ── Action Button (round icon + label, on the coloured account cards) ──
 
 interface ActionButtonProps {
   icon: React.ReactNode;
   label: string;
   onClick?: () => void;
+  /** Render as a link instead of a button. */
   href?: string;
   disabled?: boolean;
   className?: string;
 }
 
-export function ActionButton({ icon, label, onClick, disabled, className }: ActionButtonProps) {
+const actionTile =
+  "w-14 h-14 rounded-2xl flex items-center justify-center bg-white/10 border border-white/15 text-white " +
+  "group-hover:bg-white/20 group-active:scale-95 transition";
+const actionLabel = "text-xs font-medium text-white/75 group-hover:text-white transition-colors";
+
+export function ActionButton({ icon, label, onClick, href, disabled, className }: ActionButtonProps) {
+  const body = (
+    <>
+      <span className={actionTile}>{icon}</span>
+      <span className={actionLabel}>{label}</span>
+    </>
+  );
+  const classes = cn("flex flex-col items-center gap-2 group disabled:opacity-40", className);
+  if (href) {
+    return (
+      <Link href={href} className={classes}>
+        {body}
+      </Link>
+    );
+  }
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className={cn(
-        "flex flex-col items-center gap-2 group disabled:opacity-40",
-        className
-      )}
-    >
-      <motion.div
-        className={cn(
-          "w-14 h-14 rounded-2xl flex items-center justify-center",
-          "bg-bg-elevated border border-border-subtle",
-          "text-accent-primary",
-          "group-hover:bg-accent-primary group-hover:text-white group-hover:border-accent-primary",
-          "transition-colors duration-200"
-        )}
-        whileHover={{ scale: 1.05, y: -2 }}
-        whileTap={{ scale: 0.94 }}
-        transition={{ type: "spring", stiffness: 400, damping: 25 }}
-      >
-        {icon}
-      </motion.div>
-      <span className="text-xs font-medium text-text-secondary group-hover:text-text-primary transition-colors">
-        {label}
-      </span>
+    <button type="button" onClick={onClick} disabled={disabled} className={classes}>
+      {body}
     </button>
   );
 }
