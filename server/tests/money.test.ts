@@ -313,47 +313,87 @@ describe("strict savings withdrawal", () => {
 });
 
 describe("payout answer lost (wallet replied after the timeout)", () => {
-  // The wallet service commits the payout but answers too late: the API gives
-  // up, so the request goes back to pending although the money has moved.
-  const committedButSlow = () => {
-    let done: Promise<unknown> = Promise.resolve();
+  // The wallet service commits the payout but answers too late, so the API
+  // never sees the answer.
+  const payoutRow = (userId: string, amount: string | number, reference: string) =>
+    prisma.transaction.create({
+      data: {
+        userId,
+        type: "WITHDRAWAL",
+        direction: "DEBIT",
+        amount,
+        description: "Verified withdrawal",
+        status: "COMPLETED",
+        walletType: "STRICT",
+        reference,
+      },
+    });
+
+  it("every transfer carries a deadline the wallet service must not commit after", async () => {
+    const before = Date.now();
+    await request(app).post("/api/v1/wallet/deposit").set(auth).send({ amount: 5 });
+    const [call] = transferCalls();
+    expect(call.deadlineMs).toBeGreaterThan(before);
+    expect(call.deadlineMs).toBeLessThan(before + 10_000);
+  });
+
+  it("answer lost but the payout went through: the upload waits and reports approved", async () => {
+    let committed: Promise<unknown> | null = null;
     stub.handlers["/transfer"] = (call) => {
       const body = JSON.parse(call.body);
-      done = prisma.transaction.create({
-        data: {
-          userId: body.userId,
-          type: "WITHDRAWAL",
-          direction: "DEBIT",
-          amount: body.amount,
-          description: "Verified withdrawal",
-          status: "COMPLETED",
-          walletType: "STRICT",
-          reference: body.reference,
-        },
-      });
+      // The first attempt commits; retries find the same reference. (.then() starts Prisma's lazy query.)
+      committed ??= payoutRow(body.userId, body.amount, body.reference).then((row) => row);
       return { status: 200, body: {}, delayMs: 2000 };
     };
-    return () => done;
-  };
+    const id = await startWithdrawal(100);
+    const res = await upload(id);
+    await committed;
+    expect(res.status).toBe(200);
+    expect(res.body.data.decision).toBe("APPROVED");
+    expect(await statusOf(id)).toBe("APPROVED");
+    expect(await prisma.notification.count({ where: { userId: DEMO, title: "Withdrawal approved" } })).toBe(1);
+  });
+
+  it("answer lost and nothing was paid: 503 says no money moved, and the request can be retried", async () => {
+    stub.handlers["/transfer"] = () => ({ status: 504, body: { detail: "Deadline passed" } });
+    const id = await startWithdrawal(100);
+    const res = await upload(id);
+    expect(res.status).toBe(503);
+    expect(res.body.message).toContain("No money was moved");
+    expect(await statusOf(id)).toBe("PENDING_VERIFICATION");
+  });
+
+  it("a deposit with no answer does not claim that no money moved", async () => {
+    stub.handlers["/transfer"] = () => ({ status: 200, body: {}, delayMs: 2000 });
+    const res = await request(app).post("/api/v1/wallet/deposit").set(auth).send({ amount: 5 });
+    expect(res.status).toBe(503);
+    expect(res.body.message).toContain("check your balance");
+  });
+
+  // If the API stops between the payout and saving the result, the request is
+  // left pending although the money moved. These tests set up that state.
+  async function paidButPending() {
+    const id = await startWithdrawal(100);
+    await prisma.verificationRequest.update({
+      where: { id },
+      data: { category: "Medical", classification: "ESSENTIAL", confidence: 0.95, reasoning: "Hospital bill" },
+    });
+    await payoutRow(DEMO, 100, `strict-withdrawal:${id}`);
+    return id;
+  }
 
   it("a later upload does not block a withdrawal that was already paid", async () => {
-    const committed = committedButSlow();
-    const id = await startWithdrawal(100);
-    expect((await upload(id)).status).toBe(503);
-    await committed();
-    expect(await statusOf(id)).toBe("PENDING_VERIFICATION");
-
+    const id = await paidButPending();
     stub.handlers["/verify"] = () => ({
       status: 200,
       body: { approved: false, essential: false, category: "Gaming", confidence: 0.9, reason: "Video games", model: "stub" },
     });
-    const calls = stub.calls.length;
     const res = await upload(id, "GAME STORE\nTotal: 100.00");
     expect(res.status).toBe(200);
     expect(res.body.data.decision).toBe("APPROVED");
     expect(res.body.data.ai.category).toBe("Medical");
     // The new document is not read and no second payout is tried.
-    expect(stub.calls.slice(calls).map((c) => c.path)).toEqual([]);
+    expect(stub.calls).toEqual([]);
     expect(await prisma.verificationRequest.findUniqueOrThrow({ where: { id } })).toMatchObject({
       status: "APPROVED",
       category: "Medical",
@@ -366,10 +406,7 @@ describe("payout answer lost (wallet replied after the timeout)", () => {
   });
 
   it("a paid request is marked approved, not expired, when the app loads", async () => {
-    const committed = committedButSlow();
-    const id = await startWithdrawal(100);
-    expect((await upload(id)).status).toBe(503);
-    await committed();
+    const id = await paidButPending();
     await prisma.verificationRequest.update({ where: { id }, data: { expiresAt: new Date(Date.now() - 1000) } });
 
     expect((await request(app).get("/api/v1/users/profile").set(auth)).status).toBe(200);
@@ -380,11 +417,11 @@ describe("payout answer lost (wallet replied after the timeout)", () => {
   });
 
   it("an expired request with no payout still expires", async () => {
-    stub.handlers["/transfer"] = () => ({ status: 200, body: {}, delayMs: 2000 });
     const id = await startWithdrawal(100);
-    expect((await upload(id)).status).toBe(503);
-    await prisma.verificationRequest.update({ where: { id }, data: { expiresAt: new Date(Date.now() - 1000) } });
-    stub.handlers["/transfer"] = defaultHandlers()["/transfer"]!;
+    await prisma.verificationRequest.update({
+      where: { id },
+      data: { category: "Medical", expiresAt: new Date(Date.now() - 1000) },
+    });
     expect((await upload(id)).status).toBe(409);
     expect(await statusOf(id)).toBe("EXPIRED");
     await request(app).get("/api/v1/users/profile").set(auth);

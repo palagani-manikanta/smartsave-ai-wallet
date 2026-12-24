@@ -88,6 +88,7 @@ export function configureEnv(stubUrl: string) {
   process.env.AI_SERVICE_URL = stubUrl;
   process.env.WALLET_SERVICE_URL = stubUrl;
   process.env.SERVICE_TIMEOUT_MS = "300";
+  process.env.TRANSFER_DEADLINE_GRACE_MS = "200";
   process.env.DEMO_MODE = "true";
   process.env.RATE_LIMIT_PER_15_MIN = "100000";
 }

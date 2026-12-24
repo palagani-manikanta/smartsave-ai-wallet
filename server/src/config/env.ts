@@ -27,6 +27,8 @@ export const env = {
   aiUrl: trimSlash(process.env.AI_SERVICE_URL ?? "http://localhost:5002"),
   walletUrl: trimSlash(process.env.WALLET_SERVICE_URL ?? "http://localhost:5003"),
   serviceTimeoutMs: num("SERVICE_TIMEOUT_MS", 15000),
+  /** Extra wait after a transfer deadline before checking whether it committed (allows for clock drift). */
+  transferDeadlineGraceMs: num("TRANSFER_DEADLINE_GRACE_MS", 2000),
 
   corsOrigins: (process.env.CORS_ORIGIN ?? "http://localhost:3000")
     .split(",")

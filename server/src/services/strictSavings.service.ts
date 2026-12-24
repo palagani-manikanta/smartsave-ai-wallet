@@ -3,7 +3,9 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/prisma/client";
 import { logger } from "@/config/logger";
 import { ConflictError, NotFoundError, ServiceUnavailableError } from "@/utils/errors";
-import { AiResult, OcrResult, classifyExpense, readDocument, transfer } from "@/lib/services";
+import { AiResult, OcrResult, TransferUncertainError, classifyExpense, readDocument, transfer } from "@/lib/services";
+import { sleep } from "@/lib/http";
+import { env } from "@/config/env";
 
 /** How long a withdrawal request waits for a document. */
 const REQUEST_TTL_MS = 30 * 60 * 1000;
@@ -374,6 +376,17 @@ export class StrictSavingsService {
     throw new ConflictError(`This request is already ${existing.status.toLowerCase().replace("_", " ")}.`);
   }
 
+  /** Wait until the wallet service can no longer commit this payout, then return its transaction id, if any. */
+  private static async payoutAfterDeadline(userId: string, requestId: string, deadlineMs: number): Promise<string | null> {
+    const wait = deadlineMs + env.transferDeadlineGraceMs - Date.now();
+    if (wait > 0) await sleep(wait);
+    const payout = await prisma.transaction.findFirst({
+      where: { userId, reference: withdrawalReference(requestId), status: "COMPLETED" },
+      select: { id: true },
+    });
+    return payout?.id ?? null;
+  }
+
   private static async release(requestId: string) {
     await prisma.verificationRequest.updateMany({
       where: { id: requestId, status: "VERIFYING" },
@@ -395,7 +408,7 @@ export class StrictSavingsService {
       data: { classification, category: ai.category, confidence: ai.confidence, reasoning: ai.reason },
     });
 
-    let transactionId: string;
+    let transactionId: string | null = null;
     try {
       const result = await transfer({
         userId,
@@ -412,10 +425,21 @@ export class StrictSavingsService {
         // Balance dropped since the request was made.
         return StrictSavingsService.reject(userId, requestId, amount, err.message, ai);
       }
-      await StrictSavingsService.release(requestId);
-      if (err instanceof ServiceUnavailableError) throw err;
-      logger.error({ err, requestId }, "Approved withdrawal could not be paid out");
-      throw new ServiceUnavailableError("The document was approved but the payout failed. No money was moved. Please try again.");
+      if (err instanceof TransferUncertainError) {
+        // No answer from the wallet service. Wait until it can no longer
+        // commit this payout, then look it up, so the user gets a true answer.
+        transactionId = await StrictSavingsService.payoutAfterDeadline(userId, requestId, err.deadlineMs);
+      }
+      if (!transactionId) {
+        await StrictSavingsService.release(requestId);
+        if (err instanceof TransferUncertainError) {
+          throw new ServiceUnavailableError("The wallet service did not answer in time. No money was moved. Please try again.");
+        }
+        if (err instanceof ServiceUnavailableError) throw err;
+        logger.error({ err, requestId }, "Approved withdrawal could not be paid out");
+        throw new ServiceUnavailableError("The document was approved but the payout failed. No money was moved. Please try again.");
+      }
+      logger.warn({ requestId }, "Wallet service answered late, but the payout went through");
     }
 
     const [request] = await prisma.$transaction([
