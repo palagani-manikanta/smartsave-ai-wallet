@@ -1,5 +1,6 @@
 import os
 import sys
+import time
 import uuid
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -47,18 +48,23 @@ class TestTransferRequestModel(unittest.TestCase):
 DB_URL = os.getenv("DATABASE_URL")
 
 
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
 @unittest.skipUnless(DB_URL, "DATABASE_URL not set; skipping database tests")
 class TestTransfersAgainstDatabase(unittest.TestCase):
     """Runs against a real PostgreSQL database that has the Prisma schema applied."""
 
     @classmethod
     def setUpClass(cls):
-        from app import db_connection, execute_db_transfer, InsufficientFunds, AccountNotFound
+        from app import db_connection, execute_db_transfer, InsufficientFunds, AccountNotFound, DeadlinePassed
 
         cls.db_connection = staticmethod(db_connection)
         cls.transfer = staticmethod(execute_db_transfer)
         cls.InsufficientFunds = InsufficientFunds
         cls.AccountNotFound = AccountNotFound
+        cls.DeadlinePassed = DeadlinePassed
 
     def setUp(self):
         self.user_id = f"test_{uuid.uuid4().hex[:12]}"
@@ -162,6 +168,43 @@ class TestTransfersAgainstDatabase(unittest.TestCase):
         self.assertEqual(sum(1 for r in results if not r["duplicate"]), 1)
         self.assertEqual(self.balances()["StrictSavings"], Decimal("75.00"))
         self.assertEqual(self.balances()["Wallet"], Decimal("25.00"))
+
+    def test_deadline_in_the_past_applies_nothing(self):
+        self.transfer(self.req("100.00", "EXTERNAL", "STRICT_SAVINGS", transactionType="DEPOSIT"))
+        with self.assertRaises(self.DeadlinePassed):
+            self.transfer(self.req("30.00", "STRICT_SAVINGS", "MAIN_WALLET", transactionType="WITHDRAWAL",
+                                   reference=f"late-{self.user_id}", deadlineMs=now_ms() - 1))
+        self.assertEqual(self.balances()["StrictSavings"], Decimal("100.00"))
+        self.assertEqual(self.count_transactions(), 1)
+
+    def test_deadline_passes_while_waiting_for_a_lock(self):
+        """The caller gives up at the deadline; the transfer must not commit later."""
+        self.transfer(self.req("100.00", "EXTERNAL", "STRICT_SAVINGS", transactionType="DEPOSIT"))
+        with self.db_connection() as blocker, blocker.cursor() as cur:
+            cur.execute('SELECT balance FROM "StrictSavings" WHERE "userId" = %s FOR UPDATE;', (self.user_id,))
+            started = time.monotonic()
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = pool.submit(self.transfer, self.req(
+                    "30.00", "STRICT_SAVINGS", "MAIN_WALLET", transactionType="WITHDRAWAL",
+                    reference=f"blocked-{self.user_id}", deadlineMs=now_ms() + 500))
+                time.sleep(1.0)  # hold the lock past the deadline
+                blocker.rollback()
+                with self.assertRaises(self.DeadlinePassed):
+                    pending.result(timeout=5)
+            self.assertLess(time.monotonic() - started, 3)
+        self.assertEqual(self.balances()["StrictSavings"], Decimal("100.00"))
+        self.assertEqual(self.count_transactions(), 1)
+
+    def test_retry_after_the_deadline_still_reports_a_committed_transfer(self):
+        self.transfer(self.req("100.00", "EXTERNAL", "STRICT_SAVINGS", transactionType="DEPOSIT"))
+        ref = f"done-{self.user_id}"
+        first = self.transfer(self.req("30.00", "STRICT_SAVINGS", "MAIN_WALLET", transactionType="WITHDRAWAL",
+                                       reference=ref, deadlineMs=now_ms() + 5000))
+        again = self.transfer(self.req("30.00", "STRICT_SAVINGS", "MAIN_WALLET", transactionType="WITHDRAWAL",
+                                       reference=ref, deadlineMs=now_ms() - 1))
+        self.assertTrue(again["duplicate"])
+        self.assertEqual(first["transactionId"], again["transactionId"])
+        self.assertEqual(self.balances()["StrictSavings"], Decimal("70.00"))
 
     def test_missing_account(self):
         with self.assertRaises(self.AccountNotFound):

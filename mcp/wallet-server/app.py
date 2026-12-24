@@ -9,6 +9,7 @@ moves the money only once, so callers can safely retry.
 
 import os
 import sys
+import time
 import uuid
 import logging
 from contextlib import contextmanager
@@ -67,6 +68,11 @@ class InsufficientFunds(TransferError):
     status_code = 409
 
 
+class DeadlinePassed(TransferError):
+    """The caller's deadline passed before the transfer could commit. Nothing was applied."""
+    status_code = 504
+
+
 # ── Request / response models ─────────────────────────────────────
 
 class TransferRequest(BaseModel):
@@ -79,6 +85,11 @@ class TransferRequest(BaseModel):
     transactionType: str = Field("TRANSFER", description="TRANSFER, WITHDRAWAL or DEPOSIT")
     description: Optional[str] = Field(None, max_length=200)
     reference: Optional[str] = Field(None, max_length=191, description="Idempotency key")
+    deadlineMs: Optional[int] = Field(
+        None, gt=0,
+        description="Unix time in ms. The transfer is never committed after it, so once it has "
+                    "passed the caller knows for sure whether the money moved.",
+    )
 
     @field_validator("amount")
     @classmethod
@@ -270,6 +281,12 @@ def _apply_transfer(cursor, req: TransferRequest) -> str:
     return txn_id
 
 
+def _ms_left(req: TransferRequest) -> Optional[int]:
+    if req.deadlineMs is None:
+        return None
+    return req.deadlineMs - int(time.time() * 1000)
+
+
 def execute_db_transfer(req: TransferRequest) -> Dict[str, Any]:
     with db_connection() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cursor:
@@ -279,8 +296,17 @@ def execute_db_transfer(req: TransferRequest) -> Dict[str, Any]:
                 if existing:
                     conn.rollback()
                     return _duplicate_result(cursor, req, existing["id"])
+            left = _ms_left(req)
+            if left is not None:
+                if left <= 0:
+                    raise DeadlinePassed("Deadline passed before the transfer started. Nothing was applied.")
+                # Do not wait for row locks longer than the caller will wait for us.
+                cursor.execute("SELECT set_config('lock_timeout', %s, true);", (f"{left}ms",))
             try:
                 txn_id = _apply_transfer(cursor, req)
+                left = _ms_left(req)
+                if left is not None and left <= 0:
+                    raise DeadlinePassed("Deadline passed before the transfer could commit. Nothing was applied.")
                 conn.commit()
             except psycopg2.errors.UniqueViolation:
                 # Another request with the same reference committed first.
@@ -290,6 +316,9 @@ def execute_db_transfer(req: TransferRequest) -> Dict[str, Any]:
                 if not existing:
                     raise
                 return _duplicate_result(cursor, req, existing["id"])
+            except psycopg2.errors.LockNotAvailable:
+                conn.rollback()
+                raise DeadlinePassed("Timed out waiting for the account. Nothing was applied.")
             except Exception:
                 conn.rollback()
                 raise
