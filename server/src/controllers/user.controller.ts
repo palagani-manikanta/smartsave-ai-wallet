@@ -1,5 +1,6 @@
 import { Response, NextFunction } from "express";
 import { AuthRequest } from "@/middleware/auth";
+import { StrictSavingsService } from "@/services/strictSavings.service";
 import { UserService } from "@/services/user.service";
 
 export class UserController {
@@ -19,6 +20,8 @@ export class UserController {
   public static async getProfile(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = req.userId!;
+      // Finish any strict withdrawal that was paid out but not marked as approved.
+      await StrictSavingsService.settlePaidRequests(userId);
       const profile = await UserService.getUserProfile(userId);
       res.status(200).json({
         status: "success",
