@@ -72,6 +72,9 @@ Money safety:
 - Every transfer runs in one PostgreSQL transaction with row locks; balances use exact decimals
 - A strict withdrawal is approved by the server only. The browser cannot approve its own request
 - Uploading twice, or a retry after a timeout, cannot pay out twice (idempotency key)
+- Each transfer has a deadline; the wallet service never commits after it. If a payout gets no
+  answer, the API waits for the deadline and then looks it up, so a withdrawal is never shown as
+  blocked or pending when the money did move
 - If the OCR, AI or wallet service is down, the API returns an error and no money moves
 - A bill with no total, or a total smaller than the withdrawal, is refused
 - The same file cannot back two withdrawals (a unique index on the file's SHA-256)
@@ -118,6 +121,7 @@ Without a `.env`, Compose uses demo mode and a local database password.
 | `GEMINI_MODEL` | AI service | Default `gemini-2.5-flash` |
 | `OCR_SERVICE_URL`, `AI_SERVICE_URL`, `WALLET_SERVICE_URL` | API | Where the Python services are. Defaults are localhost |
 | `SERVICE_TIMEOUT_MS` | API | Timeout for each call to a Python service. Default 15000 |
+| `TRANSFER_DEADLINE_GRACE_MS` | API | Extra wait after a transfer deadline before checking if it went through. Default 2000 |
 | `CORS_ORIGIN` | API | Browser origins allowed to call the API directly |
 | `RATE_LIMIT_PER_15_MIN` | API | Requests per IP per 15 minutes. Default 600 |
 | `API_PROXY_URL` | web (build time) | Where Next.js forwards `/api/v1`. Default `http://localhost:5000` |
