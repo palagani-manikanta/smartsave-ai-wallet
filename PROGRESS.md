@@ -351,6 +351,70 @@ Continued from commit fbbd40e (CI was green on it, all jobs).
 3. Try OCR on real phone photos of bills.
 4. Test `start-dev.ps1` on Windows.
 
+## Night 8 (2026-12-25)
+
+Continued from commit d1b8b93 (CI was green on it, all jobs).
+
+### Done
+
+- **Lost payout answers (money records bug)**: if the wallet service committed a strict payout
+  but answered after the API's timeout, the request went back to pending. A later upload of a
+  non-essential bill then marked it REJECTED, with a "Withdrawal blocked" row and notification,
+  although the money had moved. Reproduced with the real wallet service by holding the
+  StrictSavings row lock. Fixed in three parts:
+  - Wallet service: optional `deadlineMs` per transfer. It waits for row locks only until then
+    and never commits after it (504, nothing applied). A retry with the same reference after the
+    deadline still reports a transfer that did commit.
+  - API: every transfer sends a deadline. When a payout gets no answer, the API waits until the
+    deadline (+ `TRANSFER_DEADLINE_GRACE_MS`, default 2 s), then looks up the payout reference.
+    Paid: the user sees "approved" at once. Not paid: the 503 "No money was moved" is now true.
+  - Safety net for an API crash between payout and saving: the decision is saved before the
+    payout, and a paid request is marked APPROVED (one notification) when the app loads, a
+    withdrawal starts, or the request gets another upload. Requests stuck in VERIFYING after their
+    end time with no payout become EXPIRED.
+  - Deposits and other transfers without a reference that get no answer now say "check your
+    balance" instead of claiming no money moved.
+- **Next.js proxy timeout**: Next cuts proxied API calls off after 30 s with a bare 500. A slow
+  strict withdrawal took longer. `experimental.proxyTimeout` is now 180 s, so the user sees the
+  API's own message.
+- **UI**: one `PageHeader` for the 5 inner pages (titles did not line up). Account card buttons
+  are white on a light tint (they were purple on the green savings card) and no longer bounce;
+  the Strict page's hand-copied button uses `ActionButton href`. The top bar total is hidden on
+  Home, which already shows it. README screenshots retaken.
+
+### Tested tonight
+
+- API tests 56 passed (48 before; 7 new fail on the old code, checked). Python: OCR 19, AI 22,
+  wallet 14 (3 new deadline tests) passed. Typecheck, API build and `next build` (demo mode) pass.
+- All 5 services on this machine with PostgreSQL 16 (`start-dev.sh`): `scripts/smoke-test.sh`
+  16/16 (it caught a bug in my first version: a second upload to an approved request got 200;
+  fixed, and the API test now checks it); `scripts/ui-smoke.mjs` 15 steps passed.
+- With the real wallet service and the strict row locked from psql:
+  lock 5 s: upload approved, one payout. Lock 20 s: 503 "No money was moved" after 11.8 s
+  (API timeout set to 3 s), no payout after the lock was released, retry approved.
+  Through the web proxy with default settings and a 55 s lock: before, a 500 at 30 s; after, the
+  API's 503 message at about 47 s.
+- Looked at screenshots of every page at 360 px and 1440 px wide.
+
+### Still broken or not done
+
+- Real Clerk sign-in not tested with real keys. Gemini not called for real.
+- OCR straightening tested only on generated photos, not real phone photos.
+- `start-dev.ps1` not run on Windows.
+- With every service slow, a strict upload can take up to about 3 minutes before the error shows.
+  The timeouts could be tightened (for example one retry for the AI service instead of two
+  attempts of 45 s).
+- On a wide screen the app is a 480 px column in the middle (mobile layout). Works, but a
+  wider desktop layout was not attempted.
+
+### Next steps (in order)
+
+1. Keep CI green (check the run on tonight's push).
+2. Real Clerk sign-in with test keys.
+3. Try OCR on real phone photos of bills.
+4. Test `start-dev.ps1` on Windows.
+5. Consider shorter worst-case timeouts for the strict upload.
+
 ## Env variables to set for real keys
 
 In `.env` at the repo root (see `.env.example`):
@@ -360,3 +424,4 @@ In `.env` at the repo root (see `.env.example`):
 - `POSTGRES_PASSWORD` (anything strong)
 - Optional: `GEMINI_API_KEY` (and `GEMINI_MODEL`, default `gemini-2.5-flash`)
 - Optional: `OCR_MAX_PDF_PAGES` (default 5)
+- Optional: `SERVICE_TIMEOUT_MS` (default 15000), `TRANSFER_DEADLINE_GRACE_MS` (default 2000)
