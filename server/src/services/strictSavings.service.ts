@@ -54,6 +54,7 @@ export class StrictSavingsService {
    * The withdrawal threshold is stored but does not skip the document check.
    */
   public static async initiateWithdrawal(userId: string, amount: number) {
+    await StrictSavingsService.settlePaidRequests(userId);
     const strict = await StrictSavingsService.getStrictAccount(userId);
     if (Number(strict.balance) < amount) {
       throw new ConflictError(`Not enough money in strict savings. Available: ${fmt(Number(strict.balance))}`);
@@ -100,6 +101,12 @@ export class StrictSavingsService {
    */
   public static async verifyWithDocument(userId: string, requestId: string, file: UploadedDocument) {
     const now = new Date();
+    // An earlier upload for this request may already have been paid out even
+    // though the API did not hear back in time (wallet timeout). Then that
+    // decision stands and this document is not needed.
+    const settled = await StrictSavingsService.settleIfPaid(userId, requestId);
+    if (settled) return StrictSavingsService.alreadyPaidResult(settled);
+
     const documentHash = createHash("sha256").update(file.buffer).digest("hex");
     const claimed = await StrictSavingsService.claim(requestId, userId, now, {
       status: "VERIFYING",
@@ -138,6 +145,13 @@ export class StrictSavingsService {
       throw err;
     }
 
+    // Same check again: a payout from an earlier attempt may have finished
+    // while this document was being read. Never mark a paid request as blocked.
+    if (!ai.approved) {
+      const paid = await StrictSavingsService.settleIfPaid(userId, requestId);
+      if (paid) return { ...StrictSavingsService.alreadyPaidResult(paid), ocr };
+    }
+
     const decided = ai.approved
       ? await StrictSavingsService.approve(userId, requestId, amount, ai)
       : await StrictSavingsService.reject(userId, requestId, amount, ai.reason, ai);
@@ -164,7 +178,85 @@ export class StrictSavingsService {
     return prisma.strictSavings.update({ where: { userId }, data: { withdrawalThreshold: amount } });
   }
 
+  /**
+   * Repair requests whose payout went through although the API never saw the
+   * answer (for example the wallet service replied after the API's timeout):
+   * the money moved, so the request must say APPROVED, not pending or expired.
+   * Also expires requests stuck in VERIFYING after their end time with no payout.
+   */
+  public static async settlePaidRequests(userId: string) {
+    const now = new Date();
+    const open = await prisma.verificationRequest.findMany({
+      where: { userId, status: { in: ["PENDING_VERIFICATION", "VERIFYING", "EXPIRED"] }, category: { not: null } },
+      select: { id: true },
+    });
+    for (const { id } of open) {
+      await StrictSavingsService.settleIfPaid(userId, id);
+    }
+    await prisma.verificationRequest.updateMany({
+      where: {
+        userId,
+        status: "VERIFYING",
+        expiresAt: { lte: now },
+        updatedAt: { lt: new Date(now.getTime() - STALE_VERIFYING_MS) },
+      },
+      data: { status: "EXPIRED" },
+    });
+  }
+
   // ── internals ──────────────────────────────────────────────────
+
+  /**
+   * If the payout for this request exists, mark the request APPROVED (once)
+   * and return it. Returns null when no money moved for it.
+   */
+  private static async settleIfPaid(userId: string, requestId: string) {
+    const payout = await prisma.transaction.findFirst({
+      where: { userId, reference: withdrawalReference(requestId), status: "COMPLETED" },
+      select: { id: true },
+    });
+    if (!payout) return null;
+
+    return prisma.$transaction(async (tx) => {
+      const request = await tx.verificationRequest.findFirst({ where: { id: requestId, userId } });
+      if (!request) return null;
+      if (request.status === "APPROVED") return request;
+      const updated = await tx.verificationRequest.updateMany({
+        where: { id: requestId, status: { in: ["PENDING_VERIFICATION", "VERIFYING", "EXPIRED", "REJECTED"] } },
+        data: { status: "APPROVED" },
+      });
+      if (updated.count === 0) return tx.verificationRequest.findUniqueOrThrow({ where: { id: requestId } });
+      const amount = Number(request.amount);
+      const lockEnded = request.category === LOCK_ENDED;
+      await tx.transaction.updateMany({ where: { id: payout.id }, data: { classification: request.classification } });
+      await tx.notification.create({
+        data: {
+          userId,
+          type: "SUCCESS",
+          title: "Withdrawal approved",
+          message: lockEnded
+            ? `${fmt(amount)} moved from strict savings to your wallet. The lock has ended.`
+            : `${fmt(amount)} moved from strict savings to your wallet. Reason: ${request.category ?? "verified"}.`,
+        },
+      });
+      logger.info({ requestId }, "Withdrawal was already paid out; marked approved");
+      return tx.verificationRequest.findUniqueOrThrow({ where: { id: requestId } });
+    });
+  }
+
+  /** Response for an upload to a request whose payout had already happened. */
+  private static alreadyPaidResult(request: { status: string; category: string | null; confidence: number | null }) {
+    const ai: AiResult = {
+      approved: true,
+      essential: true,
+      category: request.category ?? "Verified",
+      confidence: request.confidence ?? 1,
+      reason: "An earlier upload for this withdrawal was approved and the money has already moved. This document was not needed.",
+      model: "none",
+    };
+    const ocr: OcrResult = { success: true, rawText: "", confidence: 0, pages: 0, fields: { merchant: "", date: null, amount: "" } };
+    return { request, ocr, ai, decision: "APPROVED" as const };
+  }
 
   /**
    * Move a request into VERIFYING with a conditional update, so only one
@@ -272,6 +364,9 @@ export class StrictSavingsService {
     const existing = await prisma.verificationRequest.findFirst({ where: { id: requestId, userId } });
     if (!existing) throw new NotFoundError("Withdrawal request not found");
     if (existing.status === "PENDING_VERIFICATION" && existing.expiresAt <= now) {
+      if (await StrictSavingsService.settleIfPaid(userId, requestId)) {
+        throw new ConflictError("This withdrawal was already approved and paid out.");
+      }
       await prisma.verificationRequest.updateMany({ where: { id: requestId, status: "PENDING_VERIFICATION" }, data: { status: "EXPIRED" } });
       throw new ConflictError("This withdrawal request has expired. Please start a new one.");
     }
@@ -293,6 +388,13 @@ export class StrictSavingsService {
     ai: Decision,
     classification: "ESSENTIAL" | null = "ESSENTIAL"
   ) {
+    // Save the decision first, so if the payout succeeds but its answer is
+    // lost, settleIfPaid can still finish the request with the right reason.
+    await prisma.verificationRequest.updateMany({
+      where: { id: requestId, status: "VERIFYING" },
+      data: { classification, category: ai.category, confidence: ai.confidence, reasoning: ai.reason },
+    });
+
     let transactionId: string;
     try {
       const result = await transfer({

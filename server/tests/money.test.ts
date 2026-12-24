@@ -312,6 +312,94 @@ describe("strict savings withdrawal", () => {
   });
 });
 
+describe("payout answer lost (wallet replied after the timeout)", () => {
+  // The wallet service commits the payout but answers too late: the API gives
+  // up, so the request goes back to pending although the money has moved.
+  const committedButSlow = () => {
+    let done: Promise<unknown> = Promise.resolve();
+    stub.handlers["/transfer"] = (call) => {
+      const body = JSON.parse(call.body);
+      done = prisma.transaction.create({
+        data: {
+          userId: body.userId,
+          type: "WITHDRAWAL",
+          direction: "DEBIT",
+          amount: body.amount,
+          description: "Verified withdrawal",
+          status: "COMPLETED",
+          walletType: "STRICT",
+          reference: body.reference,
+        },
+      });
+      return { status: 200, body: {}, delayMs: 2000 };
+    };
+    return () => done;
+  };
+
+  it("a later upload does not block a withdrawal that was already paid", async () => {
+    const committed = committedButSlow();
+    const id = await startWithdrawal(100);
+    expect((await upload(id)).status).toBe(503);
+    await committed();
+    expect(await statusOf(id)).toBe("PENDING_VERIFICATION");
+
+    stub.handlers["/verify"] = () => ({
+      status: 200,
+      body: { approved: false, essential: false, category: "Gaming", confidence: 0.9, reason: "Video games", model: "stub" },
+    });
+    const calls = stub.calls.length;
+    const res = await upload(id, "GAME STORE\nTotal: 100.00");
+    expect(res.status).toBe(200);
+    expect(res.body.data.decision).toBe("APPROVED");
+    expect(res.body.data.ai.category).toBe("Medical");
+    // The new document is not read and no second payout is tried.
+    expect(stub.calls.slice(calls).map((c) => c.path)).toEqual([]);
+    expect(await prisma.verificationRequest.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      status: "APPROVED",
+      category: "Medical",
+      classification: "ESSENTIAL",
+    });
+    expect(await prisma.transaction.count({ where: { userId: DEMO, status: "FAILED" } })).toBe(0);
+    expect(await prisma.notification.count({ where: { userId: DEMO, title: "Withdrawal approved" } })).toBe(1);
+  });
+
+  it("a paid request is marked approved, not expired, when the app loads", async () => {
+    const committed = committedButSlow();
+    const id = await startWithdrawal(100);
+    expect((await upload(id)).status).toBe(503);
+    await committed();
+    await prisma.verificationRequest.update({ where: { id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+
+    expect((await request(app).get("/api/v1/users/profile").set(auth)).status).toBe(200);
+    expect(await statusOf(id)).toBe("APPROVED");
+    // Loading again does not add a second notification.
+    await request(app).get("/api/v1/users/profile").set(auth);
+    expect(await prisma.notification.count({ where: { userId: DEMO, title: "Withdrawal approved" } })).toBe(1);
+  });
+
+  it("an expired request with no payout still expires", async () => {
+    stub.handlers["/transfer"] = () => ({ status: 200, body: {}, delayMs: 2000 });
+    const id = await startWithdrawal(100);
+    expect((await upload(id)).status).toBe(503);
+    await prisma.verificationRequest.update({ where: { id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    stub.handlers["/transfer"] = defaultHandlers()["/transfer"]!;
+    expect((await upload(id)).status).toBe(409);
+    expect(await statusOf(id)).toBe("EXPIRED");
+    await request(app).get("/api/v1/users/profile").set(auth);
+    expect(await statusOf(id)).toBe("EXPIRED");
+  });
+
+  it("a request stuck in checking after its end time is expired when nothing was paid", async () => {
+    const id = await startWithdrawal(100);
+    // Raw SQL, because Prisma would set updatedAt to now.
+    const ended = new Date(Date.now() - 60_000);
+    const lastTouched = new Date(Date.now() - 10 * 60_000);
+    await prisma.$executeRaw`UPDATE "VerificationRequest" SET status = 'VERIFYING', "expiresAt" = (${ended}::timestamptz AT TIME ZONE 'UTC'), "updatedAt" = (${lastTouched}::timestamptz AT TIME ZONE 'UTC') WHERE id = ${id}`;
+    await request(app).get("/api/v1/strict-savings").set(auth);
+    expect(await statusOf(id)).toBe("EXPIRED");
+  });
+});
+
 describe("bill total and document reuse", () => {
   it("refuses a bill whose total is smaller than the withdrawal, without asking the AI", async () => {
     stub.handlers["/ocr"] = ocrWith("40.00");
