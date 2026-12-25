@@ -88,6 +88,7 @@ export async function readDocument(file: { buffer: Buffer; originalname: string;
       url: `${env.ocrUrl}/ocr`,
       init: { method: "POST", body: form },
       retries: 1,
+      retryOnTimeout: false,
     });
   } catch (err) {
     if (err instanceof ServiceCallError && err.status && err.status < 500) {
@@ -126,7 +127,10 @@ export async function classifyExpense(ocr: OcrResult, defaultAmount: number): Pr
       },
       retries: 1,
       // Gemini can be slow; give the AI service a bit longer than the others.
+      // It answers within GEMINI_BUDGET_S (30 s) by falling back to its keyword
+      // rules, so a timeout here means it is stuck: do not wait a second time.
       timeoutMs: env.serviceTimeoutMs * 3,
+      retryOnTimeout: false,
     });
   } catch {
     throw new ServiceUnavailableError("Could not check the document right now. No money was moved. Please try again.");
