@@ -415,6 +415,55 @@ Continued from commit d1b8b93 (CI was green on it, all jobs).
 4. Test `start-dev.ps1` on Windows.
 5. Consider shorter worst-case timeouts for the strict upload.
 
+## Night 9 (2026-12-26)
+
+Continued from commit 63b763f (CI was green on it, all jobs).
+
+### Done
+
+- **Shorter worst case for a strict upload** (next step 5 from night 8):
+  - API: OCR and the AI check are no longer called a second time after a timeout (a timeout
+    means the service is busy; the retry only doubled the wait). 503 and network errors are
+    still retried once. New `retryOnTimeout` option in `callService`.
+  - AI service: a second Gemini attempt is made only if it fits in `GEMINI_BUDGET_S` (default
+    30 s); otherwise the keyword rules answer. Before, two 20 s attempts could take 41 s,
+    close to the API's 45 s limit.
+  - Worst case with every service slow: about 110 s instead of about 170 s.
+- **Compose**: `GEMINI_MODEL` and `OCR_MAX_PDF_PAGES` were in `.env.example` but never passed to
+  the containers, so setting them did nothing in Docker. Now passed, with `GEMINI_TIMEOUT_S` and
+  `GEMINI_BUDGET_S`. All four documented in `.env.example` and the README.
+- **Wide screens**: from 1024 px the bottom bar is hidden and the five main links are in a
+  full-width top bar; the page column is 560 px (was 480). Phones look the same. The bottom bar
+  lost its spring animation, fade and blur. One shared list of links (`nav-items.ts`).
+- **README**: new laptop-width screenshot; phone screenshots retaken.
+
+### Tested tonight
+
+- API tests 59 passed (3 new; the two timeout tests fail on the old code, checked).
+  Python: OCR 19, AI 23 (1 new, fails on the old code), wallet 14 passed.
+  Typecheck web and API, API build and `next build` (demo mode) pass.
+- All 5 services on this machine with PostgreSQL 16 (`start-dev.sh`): `scripts/smoke-test.sh`
+  16/16; `scripts/ui-smoke.mjs` 15 steps passed, before and after the layout change.
+- Live check: froze the OCR service (SIGSTOP) during an upload. The API answered 503 "No money
+  was moved" after 15.0 s with one OCR call (before: two calls, about 30 s). After resuming it,
+  the same request was processed normally.
+- Looked at screenshots at 1440 px (Home, Strict) and 390 px (Home, Wallet).
+
+### Still broken or not done
+
+- Real Clerk sign-in not tested with real keys. Gemini not called for real (budget logic tested
+  with a fake client).
+- OCR straightening tested only on generated photos, not real phone photos.
+- `start-dev.ps1` not run on Windows.
+- Docker images not built on this machine (sandbox mirror problem); CI runs Compose end to end.
+
+### Next steps (in order)
+
+1. Keep CI green (check the run on tonight's push).
+2. Real Clerk sign-in with test keys.
+3. Try OCR on real phone photos of bills.
+4. Test `start-dev.ps1` on Windows.
+
 ## Env variables to set for real keys
 
 In `.env` at the repo root (see `.env.example`):
@@ -422,6 +471,7 @@ In `.env` at the repo root (see `.env.example`):
 - `DEMO_MODE=false`, `NEXT_PUBLIC_DEMO_MODE=false`
 - `CLERK_SECRET_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` (new keys, after rotating the leaked ones)
 - `POSTGRES_PASSWORD` (anything strong)
-- Optional: `GEMINI_API_KEY` (and `GEMINI_MODEL`, default `gemini-2.5-flash`)
+- Optional: `GEMINI_API_KEY` (and `GEMINI_MODEL`, default `gemini-2.5-flash`;
+  `GEMINI_TIMEOUT_S` default 20, `GEMINI_BUDGET_S` default 30)
 - Optional: `OCR_MAX_PDF_PAGES` (default 5)
 - Optional: `SERVICE_TIMEOUT_MS` (default 15000), `TRANSFER_DEADLINE_GRACE_MS` (default 2000)
