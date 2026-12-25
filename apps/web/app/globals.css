@@ -205,4 +205,10 @@
   position: relative;
   background-color: hsl(var(--bg-base));
 }
+/* Wide screens: a little more room; navigation moves to the top bar. */
+@media (min-width: 1024px) {
+  .app-container {
+    max-width: 560px;
+  }
+}
 

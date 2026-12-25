@@ -52,7 +52,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     <>
       <TopBar totalBalance={total} notificationCount={unread} userName={firstName} avatarUrl={avatarUrl} />
 
-      <div className="pt-top-bar min-h-dvh" style={{ paddingBottom: "calc(72px + env(safe-area-inset-bottom))" }}>
+      <div className="pt-top-bar min-h-dvh pb-[calc(72px+env(safe-area-inset-bottom))] lg:pb-12">
         {IS_DEMO && <DemoBanner />}
         {children}
       </div>

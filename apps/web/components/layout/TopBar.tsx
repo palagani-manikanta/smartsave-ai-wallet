@@ -7,6 +7,7 @@ import { Bell, Sun, Moon, ShieldCheck } from "lucide-react";
 import { useTheme } from "@/components/providers/ThemeProvider";
 import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/lib/format";
+import { navItems } from "@/components/layout/nav-items";
 
 interface TopBarProps {
   totalBalance?: number;
@@ -17,20 +18,38 @@ interface TopBarProps {
 
 export function TopBar({ totalBalance = 0, notificationCount = 0, userName, avatarUrl }: TopBarProps) {
   const { resolvedTheme, toggleTheme } = useTheme();
+  const pathname = usePathname();
   // Home already shows the total in large type; the chip would repeat it.
-  const showTotal = usePathname() !== "/";
+  const showTotal = pathname !== "/";
+
+  const totalChip = (className: string) => (
+    <div
+      className={cn(
+        "flex-col items-center px-3 py-1 rounded-full bg-bg-elevated border border-border-subtle",
+        !showTotal && "invisible",
+        className
+      )}
+      aria-hidden={!showTotal}
+    >
+      <p className="text-2xs text-text-tertiary leading-none">Total</p>
+      <p className="text-sm font-bold text-text-primary number-font">
+        {/* Exact amount; "$1.0K" for $1,025 hid real money. Short form only for big totals. */}
+        {formatCurrency(totalBalance, { compact: totalBalance >= 100_000 })}
+      </p>
+    </div>
+  );
 
   return (
     <header
       className={cn(
-        "fixed top-0 left-1/2 -translate-x-1/2 w-full max-w-app z-nav",
+        "fixed top-0 left-1/2 -translate-x-1/2 w-full max-w-app lg:max-w-none z-nav",
         "h-top-bar",
-        "bg-bg-base/80 backdrop-blur-xl",
+        "bg-bg-base",
         "border-b border-border-subtle"
       )}
       style={{ paddingTop: "env(safe-area-inset-top)" }}
     >
-      <div className="flex items-center justify-between h-full px-4">
+      <div className="flex items-center justify-between h-full px-4 lg:max-w-5xl lg:mx-auto lg:px-6">
         {/* Logo: same mark as the sign-in page. The user's initial is in the avatar on the right. */}
         <Link href="/" className="flex items-center gap-1.5" aria-label="SmartSave home">
           <div className="w-7 h-7 rounded-lg bg-accent-primary flex items-center justify-center">
@@ -40,22 +59,33 @@ export function TopBar({ totalBalance = 0, notificationCount = 0, userName, avat
         </Link>
 
         {/* Total across all accounts (hidden on Home, which shows it already) */}
-        <div
-          className={cn(
-            "flex flex-col items-center px-3 py-1 rounded-full bg-bg-elevated border border-border-subtle",
-            !showTotal && "invisible"
-          )}
-          aria-hidden={!showTotal}
-        >
-          <p className="text-2xs text-text-tertiary leading-none">Total</p>
-          <p className="text-sm font-bold text-text-primary number-font">
-            {/* Exact amount; "$1.0K" for $1,025 hid real money. Short form only for big totals. */}
-            {formatCurrency(totalBalance, { compact: totalBalance >= 100_000 })}
-          </p>
-        </div>
+        {totalChip("flex lg:hidden")}
+
+        {/* Wide screens: the main sections as links here instead of the bottom bar */}
+        <nav className="hidden lg:flex items-center gap-1" aria-label="Main">
+          {navItems.map((item) => {
+            const isActive = item.match.test(pathname);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={isActive ? "page" : undefined}
+                className={cn(
+                  "px-3 py-1.5 rounded-md text-sm font-medium transition-colors",
+                  isActive
+                    ? "text-text-primary bg-bg-elevated"
+                    : "text-text-secondary hover:text-text-primary hover:bg-bg-elevated"
+                )}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
 
         {/* Actions */}
         <div className="flex items-center gap-1">
+          {totalChip("hidden lg:flex mr-2")}
           {/* Theme Toggle */}
           <button
             onClick={toggleTheme}
