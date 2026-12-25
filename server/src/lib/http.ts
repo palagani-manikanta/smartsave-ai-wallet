@@ -22,6 +22,13 @@ interface CallOptions {
   /** Extra attempts after the first one. Only use > 0 for calls that are safe to repeat. */
   retries?: number;
   timeoutMs?: number;
+  /**
+   * Also retry after a timeout (default true). Set false for slow work such as
+   * OCR or the AI check: a timeout there means the service is busy, and a
+   * second try would only double the wait. Network errors and 502/503/504 are
+   * still retried.
+   */
+  retryOnTimeout?: boolean;
 }
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -39,7 +46,14 @@ export function callBudgetMs(retries: number, timeoutMs = env.serviceTimeoutMs):
  * fetch with a timeout and optional retries.
  * Retries happen on network errors, timeouts and 502/503/504 only.
  */
-export async function callService<T>({ service, url, init, retries = 0, timeoutMs = env.serviceTimeoutMs }: CallOptions): Promise<T> {
+export async function callService<T>({
+  service,
+  url,
+  init,
+  retries = 0,
+  timeoutMs = env.serviceTimeoutMs,
+  retryOnTimeout = true,
+}: CallOptions): Promise<T> {
   let lastError: ServiceCallError | undefined;
   let reached = false;
   const fail = (err: ServiceCallError) => {
@@ -69,6 +83,10 @@ export async function callService<T>({ service, url, init, retries = 0, timeoutM
         const timedOut = err instanceof Error && err.name === "TimeoutError";
         if (timedOut) reached = true;
         lastError = new ServiceCallError(`${service} ${timedOut ? "timed out" : "unreachable"}`, service);
+        if (timedOut && !retryOnTimeout) {
+          logger.warn({ service, attempt: attempt + 1, err: lastError.message }, "Service call failed");
+          throw fail(lastError);
+        }
       }
     }
     logger.warn({ service, attempt: attempt + 1, err: lastError?.message }, "Service call failed");

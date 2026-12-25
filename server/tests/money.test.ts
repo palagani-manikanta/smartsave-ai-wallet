@@ -244,6 +244,35 @@ describe("strict savings withdrawal", () => {
     expect((await upload(id)).body.data.decision).toBe("APPROVED");
   });
 
+  it("OCR or AI answering 503 is tried a second time", async () => {
+    let ocrCalls = 0;
+    stub.handlers["/ocr"] = (call) => (++ocrCalls === 1 ? { status: 503, body: { detail: "busy" } } : defaultHandlers()["/ocr"]!(call));
+    const id = await startWithdrawal(100);
+    expect((await upload(id)).body.data.decision).toBe("APPROVED");
+    expect(stub.calls.filter((c) => c.path === "/ocr")).toHaveLength(2);
+  });
+
+  it("OCR timing out is not tried again (that would double the wait)", async () => {
+    stub.handlers["/ocr"] = () => ({ status: 200, body: {}, delayMs: 1000 });
+    const id = await startWithdrawal(100);
+    expect((await upload(id)).status).toBe(503);
+    expect(stub.calls.filter((c) => c.path === "/ocr")).toHaveLength(1);
+    expect(await statusOf(id)).toBe("PENDING_VERIFICATION");
+    expect(transferCalls()).toHaveLength(0);
+  });
+
+  it("AI check timing out is not tried again, and no money moves", async () => {
+    stub.handlers["/verify"] = () => ({ status: 200, body: {}, delayMs: 2000 });
+    const id = await startWithdrawal(100);
+    const started = Date.now();
+    expect((await upload(id)).status).toBe(503);
+    // One AI attempt of 3 x 300 ms in tests, not two.
+    expect(Date.now() - started).toBeLessThan(1700);
+    expect(stub.calls.filter((c) => c.path === "/verify")).toHaveLength(1);
+    expect(await statusOf(id)).toBe("PENDING_VERIFICATION");
+    expect(transferCalls()).toHaveLength(0);
+  });
+
   it("wallet times out during payout: request is released and the retry reuses the same reference", async () => {
     stub.handlers["/transfer"] = () => ({ status: 200, body: {}, delayMs: 2000 });
     const id = await startWithdrawal(100);
