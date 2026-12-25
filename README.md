@@ -119,6 +119,7 @@ Without a `.env`, Compose uses demo mode and a local database password.
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | web (build time) | Clerk publishable key (real sign-in) |
 | `GEMINI_API_KEY` | AI service | Optional. Without it the keyword rules are used |
 | `GEMINI_MODEL` | AI service | Default `gemini-2.5-flash` |
+| `GEMINI_TIMEOUT_S`, `GEMINI_BUDGET_S` | AI service | Seconds for one Gemini call (default 20) and for all attempts on one bill (default 30). After that the keyword rules answer |
 | `OCR_SERVICE_URL`, `AI_SERVICE_URL`, `WALLET_SERVICE_URL` | API | Where the Python services are. Defaults are localhost |
 | `SERVICE_TIMEOUT_MS` | API | Timeout for each call to a Python service. Default 15000 |
 | `TRANSFER_DEADLINE_GRACE_MS` | API | Extra wait after a transfer deadline before checking if it went through. Default 2000 |

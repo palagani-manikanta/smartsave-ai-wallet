@@ -25,6 +25,7 @@ services:
     restart: unless-stopped
     environment:
       PORT: 5001
+      OCR_MAX_PDF_PAGES: ${OCR_MAX_PDF_PAGES:-5}
 
   ai-server:
     build: ./mcp/ai-server
@@ -32,6 +33,9 @@ services:
     environment:
       PORT: 5002
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_TIMEOUT_S: ${GEMINI_TIMEOUT_S:-20}
+      GEMINI_BUDGET_S: ${GEMINI_BUDGET_S:-30}
 
   wallet-server:
     build: ./mcp/wallet-server
