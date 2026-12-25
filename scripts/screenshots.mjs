@@ -59,4 +59,10 @@ await page.goto(WEB + "/savings/strict");
 await page.getByText("Lock ends", { exact: true }).waitFor();
 await shot("strict-savings");
 
+// The same account on a laptop screen (links in the top bar, no bottom bar).
+await page.setViewportSize({ width: 1280, height: 800 });
+await page.goto(WEB + "/");
+await page.getByText("Total across your accounts").waitFor();
+await shot("home-desktop");
+
 await browser.close();
