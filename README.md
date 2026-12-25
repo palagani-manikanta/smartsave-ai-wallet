@@ -17,6 +17,8 @@ bank connection.
   </tr>
 </table>
 
+<img src="docs/screenshots/home-desktop.png" width="640" alt="Home on a laptop screen, with the main links in the top bar">
+
 Screenshots of the demo, taken by `scripts/screenshots.mjs` from the running app.
 
 ## Run it (one command)
