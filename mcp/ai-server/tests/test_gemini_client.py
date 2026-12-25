@@ -67,6 +67,19 @@ class TestGeminiPath(unittest.TestCase):
         self.assertEqual(res["model"], "heuristic-fallback")
         self.assertEqual(len(client.models.calls), 2)
 
+    def test_no_second_attempt_after_a_slow_first_one(self):
+        # The first call used up a full timeout. A second one would go past the
+        # budget, so the keyword rules answer at once.
+        client = fake_client(RuntimeError("timed out"), "never used")
+        clock = iter([100.0, 100.0 + app.GEMINI_TIMEOUT_S])
+        with mock.patch.object(app, "_gemini_client", client), \
+                mock.patch.object(app.time, "sleep") as sleep, \
+                mock.patch.object(app.time, "monotonic", lambda: next(clock)):
+            res = app.gemini_classify(PAYLOAD)
+        self.assertEqual(res["model"], "heuristic-fallback")
+        self.assertEqual(len(client.models.calls), 1)
+        sleep.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

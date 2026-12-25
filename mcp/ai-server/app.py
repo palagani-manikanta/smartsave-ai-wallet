@@ -24,6 +24,10 @@ logger = logging.getLogger("smartsave-ai-server")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 GEMINI_TIMEOUT_S = float(os.getenv("GEMINI_TIMEOUT_S", "20"))
+# Total time for all Gemini attempts on one bill. A second attempt is made only
+# if it can finish inside this budget; otherwise the keyword rules answer.
+# This keeps /verify well under the API's timeout for this service (45 s).
+GEMINI_BUDGET_S = float(os.getenv("GEMINI_BUDGET_S", "30"))
 _gemini_client = None
 if GEMINI_API_KEY:
     # google-genai replaces the deprecated google-generativeai package.
@@ -325,10 +329,11 @@ Based on the above, determine if this is an ESSENTIAL or NON-ESSENTIAL expense a
 
     logger.info(f"Gemini prompt prepared — merchant: {merchant}, amount: {amount}, rawText chars: {len(raw_text)}")
 
-    # Retry parameters (up to 3 retries, exponential backoff)
+    # At most 2 attempts, and only while GEMINI_BUDGET_S allows (see above).
     max_retries = 2
     base_backoff = 1.0
 
+    started = time.monotonic()
     for attempt in range(max_retries):
         try:
             logger.info(f"Querying Gemini API (Attempt {attempt + 1}/{max_retries})...")
@@ -362,8 +367,10 @@ Based on the above, determine if this is an ESSENTIAL or NON-ESSENTIAL expense a
 
         except Exception as e:
             logger.warning(f"Gemini generation attempt {attempt + 1} failed: {e}")
-            if attempt < max_retries - 1:
-                time.sleep(base_backoff * (2 ** attempt))
+            backoff = base_backoff * (2 ** attempt)
+            elapsed = time.monotonic() - started
+            if attempt < max_retries - 1 and elapsed + backoff + GEMINI_TIMEOUT_S <= GEMINI_BUDGET_S:
+                time.sleep(backoff)
             else:
                 logger.error("All Gemini API attempts failed. Falling back to local semantic parser.")
                 return local_heuristic_classify(payload)
