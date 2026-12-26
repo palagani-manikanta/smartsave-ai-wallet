@@ -97,6 +97,27 @@ jobs:
           API: http://localhost:5000
       - name: Web app answers
         run: curl -sf -o /dev/null http://localhost:3000/sign-in
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install Playwright with Chromium (outside the workspaces)
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir pw && cd pw && npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Browser smoke test of the demo flow
+        run: mkdir -p "$RUNNER_TEMP/shots" && node scripts/ui-smoke.mjs "$RUNNER_TEMP/shots"
+        env:
+          WEB: http://localhost:3000
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+      - name: Keep screenshots of the browser test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-smoke-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
       - name: Logs on failure
         if: failure()
         run: docker compose logs --tail 200
