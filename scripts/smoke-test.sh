@@ -135,4 +135,20 @@ unread=$(call GET /notifications | jq '[.data.notifications[] | select(.read==fa
 [ "$unread" = 0 ] || fail "notifications still unread"
 ok "history ($n rows) and notifications ($m) load; mark all read works"
 
+# Many moves at once (more than the wallet service's 10 database connections):
+# every one succeeds or is refused for lack of money, and the totals add up.
+w1=$(balance wallet); n1=$(balance normalSavings)
+tmp=$(mktemp -d)
+for i in $(seq 1 30); do
+  curl -sS -o "$tmp/$i" -w '%{http_code}\n' -X POST "$API/api/v1/savings/deposit" -H "$AUTH" \
+    -H "Content-Type: application/json" -d '{"amount":1}' >"$tmp/$i.code" &
+done
+wait
+codes=$(cat "$tmp"/*.code | sort | uniq -c | xargs)
+rm -rf "$tmp"
+[ "$codes" = "30 200" ] || fail "parallel deposits gave status codes: $codes"
+eq "$(balance normalSavings)" "$n1 + 30" "parallel deposits"
+eq "$(balance wallet)" "$w1 - 30" "parallel deposits"
+ok "30 parallel savings deposits: all succeed, balances add up"
+
 echo "All $pass checks passed."
