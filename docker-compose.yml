@@ -43,6 +43,8 @@ services:
     environment:
       PORT: 5003
       DATABASE_URL: *db-url
+      WALLET_DB_POOL_SIZE: ${WALLET_DB_POOL_SIZE:-10}
+      WALLET_DB_WAIT_S: ${WALLET_DB_WAIT_S:-10}
     depends_on:
       db:
         condition: service_healthy

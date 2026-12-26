@@ -9,6 +9,7 @@ moves the money only once, so callers can safely retry.
 
 import os
 import sys
+import threading
 import time
 import uuid
 import logging
@@ -34,6 +35,9 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger("smartsave-wallet-server")
 
 MAX_AMOUNT = Decimal("1000000000")
+POOL_SIZE = int(os.getenv("WALLET_DB_POOL_SIZE", "10"))
+# Longest a transfer waits for a free database connection (less if its deadline is sooner).
+DB_WAIT_S = float(os.getenv("WALLET_DB_WAIT_S", "10"))
 CENT = Decimal("0.01")
 
 # account name -> (table, walletType label used in the Transaction table)
@@ -71,6 +75,11 @@ class InsufficientFunds(TransferError):
 class DeadlinePassed(TransferError):
     """The caller's deadline passed before the transfer could commit. Nothing was applied."""
     status_code = 504
+
+
+class ServiceBusy(TransferError):
+    """Every database connection stayed in use for too long. Nothing was applied."""
+    status_code = 503
 
 
 # ── Request / response models ─────────────────────────────────────
@@ -129,20 +138,51 @@ class TransferResponse(BaseModel):
 
 # ── Database helpers ───────────────────────────────────────────────
 
-_pool: Optional[ThreadedConnectionPool] = None
+class BoundedPool:
+    """A connection pool that waits for a free connection.
+
+    psycopg2's ThreadedConnectionPool raises "connection pool exhausted" at once
+    when every connection is in use, so more parallel requests than connections
+    failed with 500. Here callers wait their turn, up to a time limit.
+    """
+
+    def __init__(self, size: int, dsn: str):
+        self._pool = ThreadedConnectionPool(1, size, dsn, connect_timeout=5)
+        self._free = threading.BoundedSemaphore(size)
+
+    def getconn(self, wait_s: float = DB_WAIT_S):
+        if not self._free.acquire(timeout=max(wait_s, 0)):
+            raise ServiceBusy("The wallet service is busy. Nothing was applied.")
+        try:
+            return self._pool.getconn()
+        except Exception:
+            self._free.release()
+            raise
+
+    def putconn(self, conn) -> None:
+        try:
+            self._pool.putconn(conn)
+        finally:
+            self._free.release()
 
 
-def get_pool() -> ThreadedConnectionPool:
+_pool: Optional[BoundedPool] = None
+_pool_lock = threading.Lock()
+
+
+def get_pool() -> BoundedPool:
     global _pool
     if _pool is None:
-        _pool = ThreadedConnectionPool(1, int(os.getenv("WALLET_DB_POOL_SIZE", "10")), database_url(), connect_timeout=5)
+        with _pool_lock:
+            if _pool is None:
+                _pool = BoundedPool(POOL_SIZE, database_url())
     return _pool
 
 
 @contextmanager
-def db_connection():
+def db_connection(wait_s: float = DB_WAIT_S):
     pool = get_pool()
-    conn = pool.getconn()
+    conn = pool.getconn(wait_s)
     try:
         yield conn
     finally:
@@ -288,7 +328,11 @@ def _ms_left(req: TransferRequest) -> Optional[int]:
 
 
 def execute_db_transfer(req: TransferRequest) -> Dict[str, Any]:
-    with db_connection() as conn:
+    left = _ms_left(req)
+    # Wait for a connection no longer than the caller waits for us, but at least
+    # a moment, so a retry after the deadline can still look up its reference.
+    wait_s = DB_WAIT_S if left is None else min(DB_WAIT_S, max(left / 1000, 1.0))
+    with db_connection(wait_s) as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cursor:
             if req.reference:
                 cursor.execute('SELECT id FROM "Transaction" WHERE reference = %s;', (req.reference,))
@@ -345,7 +389,9 @@ def transfer_endpoint(req: TransferRequest):
     try:
         return TransferResponse(**execute_db_transfer(req))
     except TransferError as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e))
+        # A TransferError is always raised before commit: "applied": false tells
+        # the caller for sure that no money moved.
+        return JSONResponse(status_code=e.status_code, content={"detail": str(e), "applied": False})
     except psycopg2.OperationalError as e:
         logger.error("Database unavailable: %s", e)
         raise HTTPException(status_code=503, detail="Database unavailable")
@@ -354,7 +400,7 @@ def transfer_endpoint(req: TransferRequest):
 @app.get("/health")
 def health():
     try:
-        with db_connection() as conn:
+        with db_connection(wait_s=2) as conn:
             with conn.cursor() as cursor:
                 cursor.execute("SELECT 1;")
             conn.rollback()

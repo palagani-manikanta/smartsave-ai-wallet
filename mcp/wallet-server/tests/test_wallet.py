@@ -206,6 +206,39 @@ class TestTransfersAgainstDatabase(unittest.TestCase):
         self.assertEqual(first["transactionId"], again["transactionId"])
         self.assertEqual(self.balances()["StrictSavings"], Decimal("70.00"))
 
+    def test_more_parallel_transfers_than_database_connections(self):
+        """More requests at once than the pool has connections: they wait their turn, none fail."""
+        from fastapi.testclient import TestClient
+        from app import app, POOL_SIZE
+
+        self.transfer(self.req("100.00", "EXTERNAL", "MAIN_WALLET", transactionType="DEPOSIT"))
+        client = TestClient(app)
+        body = {"userId": self.user_id, "amount": "1.00", "from": "MAIN_WALLET", "to": "NORMAL_SAVINGS",
+                "deadlineMs": now_ms() + 10000}
+        n = POOL_SIZE * 3
+        with ThreadPoolExecutor(max_workers=n) as pool:
+            codes = list(pool.map(lambda _: client.post("/transfer", json=body).status_code, range(n)))
+        self.assertEqual(codes, [200] * n)
+        self.assertEqual(self.balances()["NormalSavings"], Decimal(n))
+
+    def test_no_free_connection_before_the_deadline_applies_nothing(self):
+        """If every connection stays busy past the deadline, the answer says nothing was applied."""
+        from fastapi.testclient import TestClient
+        from app import app, get_pool, POOL_SIZE
+
+        self.transfer(self.req("100.00", "EXTERNAL", "MAIN_WALLET", transactionType="DEPOSIT"))
+        held = [get_pool().getconn() for _ in range(POOL_SIZE)]
+        try:
+            res = TestClient(app).post("/transfer", json={
+                "userId": self.user_id, "amount": "5.00", "from": "MAIN_WALLET", "to": "NORMAL_SAVINGS",
+                "deadlineMs": now_ms() + 300})
+        finally:
+            for conn in held:
+                get_pool().putconn(conn)
+        self.assertEqual(res.status_code, 503)
+        self.assertIs(res.json()["applied"], False)
+        self.assertEqual(self.balances()["Wallet"], Decimal("100.00"))
+
     def test_missing_account(self):
         with self.assertRaises(self.AccountNotFound):
             self.transfer(TransferRequest(userId="nobody", amount="1.00", fromWallet="EXTERNAL", toWallet="MAIN_WALLET"))
