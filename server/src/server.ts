@@ -1,32 +1,32 @@
 import app from "./app";
+import { env } from "./config/env";
 import { logger } from "./config/logger";
 import { prisma } from "./prisma/client";
 
-const PORT = process.env.PORT || 5000;
+if (env.demoMode) {
+  logger.warn("DEMO_MODE is on: anyone who can reach this API can use the shared demo account. Do not use with real data.");
+} else if (!env.clerkSecretKey) {
+  logger.error("CLERK_SECRET_KEY is not set and DEMO_MODE is off, so nobody can sign in. See .env.example.");
+}
 
-// Start Express server
-const server = app.listen(PORT, async () => {
-  logger.info(`🚀 SmartSave Wallet Engine listening on http://localhost:${PORT}`);
-
+const server = app.listen(env.port, async () => {
+  logger.info(`SmartSave API listening on http://localhost:${env.port}`);
   try {
-    // Verify database connection check
     await prisma.$connect();
-    logger.info("📡 Database connected successfully.");
+    logger.info("Database connected.");
   } catch (error) {
-    logger.error(error, "🛑 Failed to connect to PostgreSQL database during startup:");
+    logger.error(error, "Could not connect to PostgreSQL. Check DATABASE_URL.");
   }
 });
 
-// Graceful shutdown handling
-const shutdown = async (signal: string) => {
-  logger.info(`Received ${signal}. Shutting down gracefully...`);
-  
+const shutdown = (signal: string) => {
+  logger.info(`Received ${signal}. Shutting down...`);
   server.close(async () => {
-    logger.info("Express server closed.");
     await prisma.$disconnect();
-    logger.info("Database client disconnected.");
     process.exit(0);
   });
+  // Do not hang forever on open connections.
+  setTimeout(() => process.exit(1), 10_000).unref();
 };
 
 process.on("SIGINT", () => shutdown("SIGINT"));

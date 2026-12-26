@@ -1,74 +1,74 @@
 "use client";
 
-import React, { useEffect } from "react";
-import { motion } from "framer-motion";
-import { Bell, Check, Trash2, ChevronLeft } from "lucide-react";
-import Link from "next/link";
-import { GlassCard } from "@/components/shared/Cards";
+import React, { useEffect, useState } from "react";
+import { Bell } from "lucide-react";
 import { NotificationCard } from "@/components/shared/Lists";
-import { Button } from "@/components/shared/Button";
-import { useSmartSaveStore } from "@/store/use-smartsave-store";
-import { staggerContainer } from "@/lib/animations";
+import { useStoreFields } from "@/store/use-smartsave-store";
 
 export default function NotificationsPage() {
-  const { notifications, markNotificationsAsRead, clearNotifications } = useSmartSaveStore();
+  const { notifications, markNotificationsAsRead, clearNotifications } = useStoreFields(
+    "notifications",
+    "markNotificationsAsRead",
+    "clearNotifications"
+  );
 
-  // Mark all as read when entering the page
+  // Remember which ones were unread when the page opened, so they still show as new
+  // after they are marked as read on the server.
+  const [newIds] = useState(() => new Set(notifications.filter((n) => !n.read).map((n) => n.id)));
+  const [confirmClear, setConfirmClear] = useState(false);
+
   useEffect(() => {
-    markNotificationsAsRead();
-  }, [markNotificationsAsRead]);
+    if (newIds.size > 0) markNotificationsAsRead();
+  }, [newIds, markNotificationsAsRead]);
 
   return (
-    <motion.div
-      variants={staggerContainer}
-      initial="initial"
-      animate="animate"
-      className="px-4 py-4 flex flex-col gap-6"
-    >
-      {/* ── Header ──────────────────────────────────────────────── */}
+    <div className="px-4 py-4 flex flex-col gap-4">
       <div className="flex items-center justify-between px-1">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/settings"
-            className="w-9 h-9 rounded-full bg-bg-surface border border-border-subtle flex items-center justify-center text-text-secondary"
-          >
-            <ChevronLeft size={16} />
-          </Link>
-          <div>
-            <h1 className="text-xl font-bold text-text-primary">Notifications</h1>
-            <p className="text-xs text-text-tertiary">Real-time status updates</p>
-          </div>
+        <h1 className="text-xl font-semibold text-text-primary">Notifications</h1>
+
+        {notifications.length > 0 &&
+          (confirmClear ? (
+            <div className="flex items-center gap-3 text-sm">
+              <button type="button" className="text-text-secondary" onClick={() => setConfirmClear(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="font-medium text-error"
+                onClick={async () => {
+                  await clearNotifications();
+                  setConfirmClear(false);
+                }}
+              >
+                Delete all
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="text-sm text-text-secondary hover:text-text-primary"
+              onClick={() => setConfirmClear(true)}
+            >
+              Clear all
+            </button>
+          ))}
+      </div>
+
+      {notifications.length === 0 ? (
+        <div className="py-16 flex flex-col items-center gap-3 text-center">
+          <Bell size={22} className="text-text-tertiary" />
+          <p className="text-sm font-medium text-text-primary">No notifications</p>
+          <p className="text-xs text-text-tertiary max-w-60">
+            Money moves, strict savings withdrawal results and settings changes show up here.
+          </p>
         </div>
-
-        {notifications.length > 0 && (
-          <button
-            onClick={clearNotifications}
-            className="w-8 h-8 rounded-full hover:bg-bg-elevated flex items-center justify-center text-text-tertiary hover:text-error transition-colors"
-            title="Clear all"
-          >
-            <Trash2 size={16} />
-          </button>
-        )}
-      </div>
-
-      {/* ── Notifications List ───────────────────────────────────── */}
-      <div className="flex flex-col gap-3">
-        {notifications.length === 0 ? (
-          <div className="py-20 text-center flex flex-col items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-bg-elevated flex items-center justify-center text-text-tertiary">
-              <Bell size={24} />
-            </div>
-            <div>
-              <p className="text-base font-semibold text-text-primary">No new notifications</p>
-              <p className="text-xs text-text-tertiary mt-1">We'll alert you here when transactions verify.</p>
-            </div>
-          </div>
-        ) : (
-          notifications.map((notif) => (
-            <NotificationCard key={notif.id} notification={notif} />
-          ))
-        )}
-      </div>
-    </motion.div>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {notifications.map((n) => (
+            <NotificationCard key={n.id} notification={n} isNew={newIds.has(n.id)} />
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

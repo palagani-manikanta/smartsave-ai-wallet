@@ -2,7 +2,8 @@
 
 import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Eye, EyeOff, TrendingUp } from "lucide-react";
+import Link from "next/link";
+import { ChevronLeft, Eye, EyeOff, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatCurrency, formatPercentage } from "@/lib/format";
 import { balanceRevealVariants } from "@/lib/animations";
@@ -45,7 +46,7 @@ export function BalanceDisplay({
     <div className={cn("flex flex-col gap-1", className)}>
       {/* Label row */}
       <div className="flex items-center gap-2">
-        <p className="text-xs uppercase tracking-wider font-medium text-white/60">
+        <p className="text-xs font-medium text-white/60">
           {label}
         </p>
         {onToggleVisibility && (
@@ -96,71 +97,6 @@ export function BalanceDisplay({
   );
 }
 
-// ── Currency Amount ────────────────────────────────────────────────
-
-interface CurrencyAmountProps {
-  amount: number;
-  direction?: "credit" | "debit" | "neutral";
-  size?: "xs" | "sm" | "md" | "lg";
-  showSign?: boolean;
-  className?: string;
-  currency?: string;
-}
-
-const amountSizeMap = {
-  xs: "text-sm font-semibold",
-  sm: "text-base font-semibold",
-  md: "text-lg font-bold",
-  lg: "text-2xl font-bold",
-};
-
-const directionColorMap = {
-  credit: "text-success",
-  debit: "text-text-primary",
-  neutral: "text-text-primary",
-};
-
-export function CurrencyAmount({
-  amount,
-  direction = "neutral",
-  size = "sm",
-  showSign = true,
-  className,
-  currency = "USD",
-}: CurrencyAmountProps) {
-  const sign = showSign && direction === "credit" ? "+" : direction === "debit" ? "-" : "";
-
-  return (
-    <span
-      className={cn(
-        amountSizeMap[size],
-        directionColorMap[direction],
-        "number-font tabular-nums",
-        className
-      )}
-    >
-      {sign}{formatCurrency(amount, { currency })}
-    </span>
-  );
-}
-
-// ── Section Header ─────────────────────────────────────────────────
-
-interface SectionHeaderProps {
-  title: string;
-  action?: React.ReactNode;
-  className?: string;
-}
-
-export function SectionHeader({ title, action, className }: SectionHeaderProps) {
-  return (
-    <div className={cn("flex items-center justify-between", className)}>
-      <h2 className="text-base font-semibold text-text-primary">{title}</h2>
-      {action && <div>{action}</div>}
-    </div>
-  );
-}
-
 // ── Badge ─────────────────────────────────────────────────────────
 
 type BadgeVariant = "default" | "success" | "error" | "warning" | "info" | "ai" | "outline";
@@ -195,32 +131,6 @@ export function Badge({ children, variant = "default", size = "sm", className }:
     >
       {children}
     </span>
-  );
-}
-
-// ── Chip ──────────────────────────────────────────────────────────
-
-interface ChipProps {
-  label: string;
-  isActive?: boolean;
-  onClick?: () => void;
-  className?: string;
-}
-
-export function Chip({ label, isActive = false, onClick, className }: ChipProps) {
-  return (
-    <button
-      onClick={onClick}
-      className={cn(
-        "px-4 py-2 rounded-full text-sm font-medium transition-all duration-200",
-        isActive
-          ? "bg-accent-primary text-white"
-          : "bg-bg-elevated text-text-secondary border border-border-default hover:border-accent-primary hover:text-accent-primary",
-        className
-      )}
-    >
-      {label}
-    </button>
   );
 }
 
@@ -264,6 +174,25 @@ export function Avatar({ src, name, size = "md", className }: AvatarProps) {
       ) : (
         initials
       )}
+    </div>
+  );
+}
+
+/** Page title with a back link, used on every inner page so they line up. */
+export function PageHeader({ back, title, subtitle }: { back: string; title: string; subtitle?: string }) {
+  return (
+    <div className="flex items-center gap-3">
+      <Link
+        href={back}
+        aria-label="Back"
+        className="w-9 h-9 shrink-0 rounded-full bg-bg-surface border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors"
+      >
+        <ChevronLeft size={18} />
+      </Link>
+      <div className="min-w-0">
+        <h1 className="text-xl font-semibold text-text-primary">{title}</h1>
+        {subtitle && <p className="text-xs text-text-tertiary">{subtitle}</p>}
+      </div>
     </div>
   );
 }

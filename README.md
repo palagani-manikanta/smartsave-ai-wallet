@@ -1,123 +1,194 @@
-# SmartSave AI Wallet — Save Smart. Spend Only When It Matters.
+# SmartSave AI Wallet
 
-SmartSave AI Wallet is a production-grade, transaction-secure, AI-powered FinTech mobile wallet application built for the modern consumer. It is designed to help users budget, save money automatically, and protect their savings using an intelligent receipt verification engine.
+A savings wallet with three accounts: a main wallet, normal savings, and strict savings.
+Money in strict savings can only come out if you upload a bill for an essential expense
+(medical, rent, utilities, education, insurance and similar). The server reads the bill
+with OCR, classifies it, and approves or refuses the withdrawal.
 
----
+This started as a team hackathon project. All money in it is pretend money; there is no
+bank connection.
 
-## 1. System Architecture Diagram
+<table>
+  <tr>
+    <td><img src="docs/screenshots/home.png" width="200" alt="Home: total, three accounts and recent activity"></td>
+    <td><img src="docs/screenshots/strict-savings.png" width="200" alt="Strict savings: locked balance and lock end date"></td>
+    <td><img src="docs/screenshots/withdrawal-approved.png" width="200" alt="A withdrawal approved with a hospital bill"></td>
+    <td><img src="docs/screenshots/withdrawal-blocked.png" width="200" alt="A withdrawal blocked for a gaming invoice"></td>
+  </tr>
+</table>
 
-```mermaid
-flowchart TD
-    subgraph Client Layer
-        Web[Next.js Client Dashboard - Port 3000]
-    end
+<img src="docs/screenshots/home-desktop.png" width="640" alt="Home on a laptop screen, with the main links in the top bar">
 
-    subgraph Backend Layer
-        Express[Express Gateway API - Port 5000]
-        Postgres[(PostgreSQL Database - Port 5432)]
-    end
+Screenshots of the demo, taken by `scripts/screenshots.mjs` from the running app.
 
-    subgraph MCP AI Layer
-        OCR[OCR MCP Service - Port 5001]
-        AI[AI Verification MCP Service - Port 5002]
-        Wallet[Wallet MCP Transaction Service - Port 5003]
-    end
+## Run it (one command)
 
-    Web -->|JSON REST Calls| Express
-    Express -->|Forward Receipt Proof| OCR
-    Express -->|Validate Categorization| AI
-    Express -->|Modify Balances| Wallet
-    Wallet -->|Read/Write locks FOR UPDATE| Postgres
-    Express -->|Sync Profiles & Requests| Postgres
-```
-
----
-
-## 2. Main Subsystems & Ports
-
-1. **Next.js Client**: Port `3000` (Next.js 15, Framer Motion, Tailwind CSS, Zustand, Clerk Authentication)
-2. **Express Backend API**: Port `5000` (Node.js, TypeScript, Helmet, Rate Limiter, Swagger, Prisma ORM, Pino Logger)
-3. **PostgreSQL Database**: Port `5432` (Prisma schema mapping tables)
-4. **OCR MCP Server**: Port `5001` (Python, FastAPI, Tesseract OCR, OpenCV document preprocessor)
-5. **AI Verification MCP Server**: Port `5002` (Python, FastAPI, Google Gemini API, exponential retry hooks)
-6. **Wallet MCP Server**: Port `5003` (Python, FastAPI, psycopg2-binary, atomic row lock transactions)
-
----
-
-## 3. Installation & Local Setup
-
-### Prerequisites
-- Node.js v18+ & npm
-- Python 3.10+
-- PostgreSQL active server (or Docker Desktop)
-
-### Environment Configuration
-Create a `.env` file in the `server/` directory and `apps/web/.env.local` using the template parameters defined in `.env.example`:
+You need Docker. No accounts or API keys are needed.
 
 ```bash
-# Copy template at root
-cp .env.example .env
+docker compose up --build
 ```
 
----
+Then open http://localhost:3000 and click **Continue as demo user**.
 
-## 4. Run Locally
+This runs in **demo mode**: there is one shared demo account that starts with $1,000.
+The **Reset demo** link in the yellow banner puts it back to the start.
+Sample bills to upload are in [`demo/`](demo/):
 
-### Start all microservices in separate terminal splits (One Command)
-If running directly on host OS without Docker, launch our unified launcher scripts:
+| File | Total on the bill | Result |
+|------|------|--------|
+| `hospital_bill.png.txt` | $750.00 | approved |
+| `rent_receipt.png.txt` | $1,200.00 | approved |
+| `electricity_bill.png.txt` | $145.20 | approved |
+| `shopping_receipt.png.txt` | $599.99 | blocked |
+| `gaming_invoice.png.txt` | $59.99 | blocked |
+| `pharmacy_receipt.png` | $20.20 | approved (read by Tesseract OCR) |
+| `concert_ticket_scan.pdf` | $194.50 | blocked (scanned PDF, read by Tesseract OCR) |
 
-#### Windows PowerShell:
-```powershell
-./start-dev.ps1
+The `.txt` bills are read as plain text. The PNG and the scanned PDF go through real OCR;
+they are made by `scripts/make-demo-receipts.py`.
+
+A bill is only approved if its total is at least the amount you withdraw, and each bill can
+back one withdrawal. Use **Reset demo** to use the same bills again.
+
+You can also upload your own photo or scan (PNG, JPG) or a PDF, with or without a text layer.
+Photos taken at a slight angle (up to about 20 degrees) are straightened before OCR.
+
+## What works
+
+Checked end to end with `scripts/smoke-test.sh` (API) and `scripts/ui-smoke.mjs` (browser):
+
+- Sign in (demo mode, or real accounts with Clerk)
+- Wallet, normal savings and strict savings balances
+- Add money to the wallet, move money into and out of normal savings, lock money in strict savings
+- Strict withdrawal while the lock runs: start a request, upload a bill, OCR + classification,
+  approve or block
+- Strict withdrawal after the lock end date: paid out at once, no bill needed
+- History of all transactions, including blocked withdrawals. A move between two of your
+  own accounts shows as one line
+- Notifications: new ones are marked when you open the page, clear all (asks first)
+- Every page checks sign-in on the server and sends you to `/sign-in` if you are signed out
+
+Money safety:
+
+- Every transfer runs in one PostgreSQL transaction with row locks; balances use exact decimals
+- Many transfers at once wait their turn for a database connection instead of failing
+  (the smoke test sends 30 at the same time)
+- A strict withdrawal is approved by the server only. The browser cannot approve its own request
+- Uploading twice, or a retry after a timeout, cannot pay out twice (idempotency key)
+- Each transfer has a deadline; the wallet service never commits after it. If a payout gets no
+  answer, the API waits for the deadline and then looks it up, so a withdrawal is never shown as
+  blocked or pending when the money did move
+- If the OCR, AI or wallet service is down, the API returns an error and no money moves
+- A bill with no total, or a total smaller than the withdrawal, is refused
+- The same file cannot back two withdrawals (a unique index on the file's SHA-256)
+- The lock end date can only be moved later, never earlier
+
+## How it is built
+
+```
+Browser ──> Next.js web app (:3000) ──/api/v1──> Express API (:5000) ──> PostgreSQL
+                                                       │
+                              ┌────────────────────────┼────────────────────────┐
+                              v                        v                        v
+                     OCR service (:5001)      AI service (:5002)      Wallet service (:5003)
+                     Tesseract + OpenCV       Gemini, or keyword      moves money in
+                     reads the bill           rules without a key     PostgreSQL
 ```
 
-#### macOS / Linux:
+| Folder | What it is |
+|--------|-----------|
+| `apps/web` | Next.js 15, Tailwind, Zustand, Clerk |
+| `server` | Express, Prisma, zod, PostgreSQL |
+| `mcp/ocr-server` | FastAPI, Tesseract, OpenCV, pypdf |
+| `mcp/ai-server` | FastAPI, Google Gemini (optional) with a keyword fallback |
+| `mcp/wallet-server` | FastAPI, psycopg2 |
+
+The three Python services can also run as MCP tools over stdio: `python app.py mcp`.
+
+API reference: http://localhost:5000/api-docs
+
+## Environment variables
+
+Copy `.env.example` to `.env` and change what you need. Docker Compose reads `.env`.
+Without a `.env`, Compose uses demo mode and a local database password.
+
+| Variable | Used by | What it does |
+|----------|---------|--------------|
+| `DEMO_MODE` | API | `true` lets the token `demo` act as the shared demo user. Off unless set. Do not turn it on for anything public. |
+| `NEXT_PUBLIC_DEMO_MODE` | web (build time) | `true` shows the demo sign-in and runs without Clerk |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Compose | Database login |
+| `DATABASE_URL` | API, wallet service | PostgreSQL connection (for running without Docker) |
+| `CLERK_SECRET_KEY` | API, web | Clerk secret key (real sign-in) |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | web (build time) | Clerk publishable key (real sign-in) |
+| `GEMINI_API_KEY` | AI service | Optional. Without it the keyword rules are used |
+| `GEMINI_MODEL` | AI service | Default `gemini-2.5-flash` |
+| `GEMINI_TIMEOUT_S`, `GEMINI_BUDGET_S` | AI service | Seconds for one Gemini call (default 20) and for all attempts on one bill (default 30). After that the keyword rules answer |
+| `OCR_SERVICE_URL`, `AI_SERVICE_URL`, `WALLET_SERVICE_URL` | API | Where the Python services are. Defaults are localhost |
+| `SERVICE_TIMEOUT_MS` | API | Timeout for each call to a Python service. Default 15000 |
+| `TRANSFER_DEADLINE_GRACE_MS` | API | Extra wait after a transfer deadline before checking if it went through. Default 2000 |
+| `CORS_ORIGIN` | API | Browser origins allowed to call the API directly |
+| `RATE_LIMIT_PER_15_MIN` | API | Requests per IP per 15 minutes. Default 600 |
+| `API_PROXY_URL` | web (build time) | Where Next.js forwards `/api/v1`. Default `http://localhost:5000` |
+| `TESSERACT_CMD` | OCR service | Path to `tesseract.exe` on Windows if it is not on PATH |
+| `OCR_MAX_PDF_PAGES` | OCR service | Pages of a scanned PDF to OCR. Default 5 |
+| `WALLET_DB_POOL_SIZE` | wallet service | Database connections it keeps open. Default 10 |
+| `WALLET_DB_WAIT_S` | wallet service | Seconds a transfer waits for a free connection when all are busy. Default 10 |
+
+### Use real accounts (Clerk) and Gemini
+
+1. Create a Clerk application and copy its keys.
+2. In `.env` set `DEMO_MODE=false`, `NEXT_PUBLIC_DEMO_MODE=false`,
+   `CLERK_SECRET_KEY` and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`.
+3. Optional: set `GEMINI_API_KEY`.
+4. `docker compose up --build` (the web app must be rebuilt when `NEXT_PUBLIC_*` values change).
+
+Real users start with $0 and add money with "Add money" (simulated).
+
+## Run without Docker (for development)
+
+Needs Node 20+, Python 3.10+, Tesseract and PostgreSQL.
+
 ```bash
-chmod +x start-dev.sh
-./start-dev.sh
+cp .env.example .env            # then set DATABASE_URL to your PostgreSQL
+for s in ocr-server ai-server wallet-server; do pip install -r mcp/$s/requirements.txt; done
+./start-dev.sh                   # Linux / macOS
 ```
 
----
+On Windows, `start-dev.ps1` does the same steps and opens one window per service. It has
+not been tested on a Windows machine yet.
 
-## 5. Docker Compose Staging Orchestration
-
-To compile and launch the entire production stack inside a unified Docker container network:
+## Tests
 
 ```bash
-# Build and boot all 6 service containers
-docker-compose up --build
+npm ci
+npm run typecheck
+npm test                                   # API tests, needs DATABASE_URL to a test database
+cd mcp/wallet-server && python -m pytest   # same for ocr-server and ai-server
+./scripts/smoke-test.sh                    # against a running stack in demo mode
 ```
 
----
+GitHub Actions runs all of these, plus `docker compose up` with the API smoke test and the
+browser smoke test (`scripts/ui-smoke.mjs`), on every push.
 
-## 6. Swagger API Documentation
+## Limits (demo only)
 
-Our Express gateway incorporates automatic Swagger specifications. You can review parameters, payload structures, schemas, and live test queries by navigating to:
-👉 **[http://localhost:5000/api-docs](http://localhost:5000/api-docs)**
+- No real bank or card. "Add money" and "Send money" only change numbers in the database.
+- In demo mode everyone shares one account.
+- Without Gemini, the keyword rules are simple. They score words like "hospital", "rent" or
+  "concert" and pick the strongest category; a tie is refused. The `.txt` demo bills even say
+  "classified as essential" in their text. Common receipt words such as "fee", "tax" or "VISA"
+  do not count.
+- The bill total is read with simple patterns ("Total Due", "Amount", or the largest number).
+  A photo that OCR reads badly may be refused for "no total found". Straightening was tested on
+  generated photos (tilt, shadow, slight perspective, blur), not yet on real phone photos.
+- The "same bill" check compares exact file bytes. A re-saved or re-photographed copy of a bill
+  is a different file.
+- For scanned PDFs only the first 5 pages are read (`OCR_MAX_PDF_PAGES`).
+- OCR confidence is reported but does not change the decision on its own.
+- The withdrawal threshold is stored but not used. (The original plan let amounts above it skip
+  the check, which would make the lock easy to get around.)
 
----
-
-## 7. Hackathon Demo Walkthrough Flow
-
-To test the wallet engine, we seeded a mock account:
-- **Test Clerk ID**: `user_2t18bXzV8vPjWj6y1F3y2D4z6k7`
-- **Strict Savings Balance**: `$5,000.00`
-- **Protected Reserve Limit**: `$1,000.00`
-
-### Case A: Direct Withdrawal (No OCR/AI required)
-1. Withdraw `$1,500.00` from Strict Savings.
-2. Deducting `$1,500.00` leaves a balance of `$3,500.00`, which is above or equal to the `$1,000.00` Protected Reserve limit.
-3. Express skips OCR and AI, invoking the **Wallet MCP** directly. The transfer completes instantly.
-
-### Case B: Approved Withdrawal (AI-Verified Receipt)
-1. Withdraw `$4,500.00` from Strict Savings.
-2. Deducting `$4,500.00` leaves a balance of `$500.00`, dipping below the `$1,000.00` Protected Reserve limit.
-3. Express blocks direct transfer, returning a `PENDING_VERIFICATION` status.
-4. Upload `demo/hospital_bill.png.txt` (or similar file) to the verification request.
-5. The **OCR MCP** extracts raw text; the **AI MCP** classifies it as `Medical` (Essential).
-6. The transfer is approved. **Wallet MCP** updates balances atomically.
-
-### Case C: Blocked Withdrawal (AI-Rejected Expense)
-1. Repeat Case B, but upload `demo/shopping_receipt.png.txt` or `demo/gaming_invoice.png.txt`.
-2. **AI MCP** classifies the receipt as `Shopping` or `Gaming` (Non-Essential).
-3. The transfer is blocked. Balances remain untouched. A warning notification is dispatched to the user.
+Design notes from the hackathon are in [`docs/blueprint`](docs/blueprint/) and
+[`BLUEPRINT.md`](BLUEPRINT.md). They describe the original plan, not everything in them
+was built.

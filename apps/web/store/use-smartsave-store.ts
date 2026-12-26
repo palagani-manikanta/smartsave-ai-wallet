@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { useShallow } from "zustand/react/shallow";
 import type {
   User,
   WalletAccount,
@@ -10,17 +10,33 @@ import type {
   AppSettings,
   VerificationRequest,
 } from "@/types";
-import {
-  mockUser,
-  mockWallet,
-  mockNormalSavings,
-  mockStrictSavings,
-} from "@/lib/mock-data";
+import { api, ApiError } from "@/lib/api";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
+// All money data comes from the API. Nothing is stored in localStorage and
+// nothing is shown until the first load finishes.
+
+export interface ProfileInput {
+  firstName: string;
+  lastName: string;
+  email: string;
+  avatarUrl?: string | null;
+}
+
+export interface VerificationResult {
+  status: "APPROVED" | "REJECTED";
+  reasoning: string;
+  category: string;
+  model: string;
+  ocr: { success: boolean; fields?: { merchant?: string; amount?: string; date?: string | null } };
+}
+
+type LoadStatus = "idle" | "loading" | "ready" | "error";
 
 interface SmartSaveState {
-  // Domain States
+  status: LoadStatus;
+  /** Message from the last failed load or action, shown to the user. */
+  lastError: string | null;
+
   user: User;
   wallet: WalletAccount;
   normalSavings: SavingsAccount;
@@ -28,545 +44,256 @@ interface SmartSaveState {
   transactions: Transaction[];
   notifications: Notification[];
   settings: AppSettings;
-  verificationRequests: VerificationRequest[];
   currentVerificationRequest: VerificationRequest | null;
-  token: string | null;
 
-  // Sync Actions
-  setToken: (token: string | null) => void;
-  syncUser: (userData: {
-    firstName: string;
-    lastName: string;
-    email: string;
-    avatarUrl?: string | null;
-  }) => Promise<void>;
+  load: (profile: ProfileInput) => Promise<void>;
   fetchData: () => Promise<void>;
 
-  // Actions - Main Wallet
   depositToMain: (amount: number, description?: string) => Promise<boolean>;
   withdrawFromMain: (amount: number, description?: string) => Promise<boolean>;
-
-  // Actions - Normal Savings
   depositToNormalSavings: (amount: number) => Promise<boolean>;
   withdrawFromNormalSavings: (amount: number) => Promise<boolean>;
-
-  // Actions - Strict Savings
   depositToStrictSavings: (amount: number) => Promise<boolean>;
-  initiateStrictSavingsWithdrawal: (amount: number) => Promise<{
-    status: "AUTO_APPROVED" | "PENDING_VERIFICATION";
-    requestId?: string;
-    amount: number;
-    message?: string;
-  }>;
-  uploadProofDocument: (file: File) => Promise<{
-    status: "APPROVED" | "REJECTED";
-    reasoning: string;
-    ocr: any;
-    ai: any;
-  } | null>;
-  completeVerificationFlow: (requestId: string, status: "APPROVED" | "REJECTED", reason?: string) => Promise<void>;
+  /**
+   * Start a strict withdrawal. Returns "PENDING_VERIFICATION" when a document is
+   * needed, "APPROVED"/"REJECTED" when the lock has ended and the server decided
+   * at once, or null on error (see lastError).
+   */
+  initiateStrictSavingsWithdrawal: (amount: number) => Promise<StrictWithdrawalStart | null>;
+  uploadProofDocument: (file: File) => Promise<VerificationResult | null>;
+  cancelVerification: () => Promise<boolean>;
   updateThreshold: (amount: number) => Promise<boolean>;
 
-  // Actions - General & Notifications
   markNotificationsAsRead: () => Promise<void>;
   clearNotifications: () => Promise<void>;
   updateSettings: (settings: Partial<AppSettings>) => Promise<boolean>;
   setTheme: (theme: AppSettings["theme"]) => Promise<void>;
-  resetAllData: () => Promise<void>;
+  resetAllData: () => void;
+  /** Demo mode only: reset the shared demo account to its starting state. */
+  resetDemo: () => Promise<boolean>;
 }
 
-export const useSmartSaveStore = create<SmartSaveState>()(
-  persist(
-    (set, get) => ({
-      // ── Initial State ───────────────────────────────────────────
-      user: mockUser,
-      wallet: mockWallet,
-      normalSavings: mockNormalSavings,
-      strictSavings: mockStrictSavings,
-      transactions: [],
-      notifications: [],
-      verificationRequests: [],
-      currentVerificationRequest: null,
-      token: null,
-      settings: {
-        theme: "dark",
-        biometricsEnabled: true,
-        notificationsEnabled: true,
-        strictModeEnabled: true,
-      },
+export interface StrictWithdrawalStart {
+  status: "PENDING_VERIFICATION" | "APPROVED" | "REJECTED";
+  message: string;
+}
 
-      // ── Sync Actions ────────────────────────────────────────────
-      setToken: (token) => {
-        set({ token });
-      },
+const empty = {
+  user: { id: "", firstName: "", lastName: "", email: "", joinedAt: "" } as User,
+  wallet: { id: "", userId: "", balance: 0, currency: "USD", updatedAt: "" } as WalletAccount,
+  normalSavings: { id: "", userId: "", balance: 0, currency: "USD", updatedAt: "" } as SavingsAccount,
+  strictSavings: {
+    id: "",
+    userId: "",
+    balance: 0,
+    currency: "USD",
+    withdrawalThreshold: 0,
+    totalSaved: 0,
+    startDate: "",
+    endDate: "",
+    updatedAt: "",
+  } as StrictSavings,
+  transactions: [] as Transaction[],
+  notifications: [] as Notification[],
+  settings: { theme: "dark", biometricsEnabled: true, notificationsEnabled: true, strictModeEnabled: true } as AppSettings,
+  currentVerificationRequest: null as VerificationRequest | null,
+};
 
-      syncUser: async (userData) => {
-        const { token } = get();
-        if (!token) return;
-        try {
-          const res = await fetch(`${API_BASE}/users/sync`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify(userData),
-          });
-          if (res.ok) {
-            const { data } = await res.json();
-            const { profile } = data;
-            set({
-              user: {
-                id: profile.id,
-                firstName: profile.firstName,
-                lastName: profile.lastName,
-                email: profile.email,
-                avatarUrl: profile.avatarUrl || undefined,
-                joinedAt: profile.createdAt,
-              },
-            });
-          }
-        } catch (err) {
-          console.error("Failed to sync user profile with backend:", err);
-        }
-      },
+const messageOf = (err: unknown) => (err instanceof ApiError || err instanceof Error ? err.message : "Something went wrong.");
 
-      fetchData: async () => {
-        const { token } = get();
-        if (!token) return;
-        try {
-          // 1. Fetch user profile containing all accounts & settings
-          const profileRes = await fetch(`${API_BASE}/users/profile`, {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          });
+/* eslint-disable @typescript-eslint/no-explicit-any */
+function mapProfile(profile: any) {
+  return {
+    user: {
+      id: profile.id,
+      firstName: profile.firstName,
+      lastName: profile.lastName,
+      email: profile.email,
+      avatarUrl: profile.avatarUrl || undefined,
+      joinedAt: profile.joinedAt ?? profile.createdAt,
+    },
+    wallet: { ...profile.wallet, balance: Number(profile.wallet.balance) },
+    normalSavings: {
+      ...profile.normalSavings,
+      balance: Number(profile.normalSavings.balance),
+      monthlyGrowth: Number(profile.normalSavings.monthlyGrowth),
+    },
+    strictSavings: {
+      ...profile.strictSavings,
+      balance: Number(profile.strictSavings.balance),
+      withdrawalThreshold: Number(profile.strictSavings.withdrawalThreshold),
+      totalSaved: Number(profile.strictSavings.totalSaved),
+    },
+    settings: {
+      theme: profile.settings?.theme ?? "dark",
+      biometricsEnabled: profile.settings?.biometricsEnabled ?? true,
+      notificationsEnabled: profile.settings?.notificationsEnabled ?? true,
+      strictModeEnabled: profile.settings?.strictModeEnabled ?? true,
+    },
+  };
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
-          if (profileRes.ok) {
-            const { data } = await profileRes.json();
-            const { profile } = data;
-            set({
-              wallet: {
-                id: profile.wallet.id,
-                userId: profile.id,
-                balance: Number(profile.wallet.balance),
-                currency: profile.wallet.currency,
-                cardNumber: profile.wallet.cardNumber,
-                updatedAt: profile.wallet.updatedAt,
-              },
-              normalSavings: {
-                id: profile.normalSavings.id,
-                userId: profile.id,
-                balance: Number(profile.normalSavings.balance),
-                currency: profile.normalSavings.currency,
-                monthlyGrowth: Number(profile.normalSavings.monthlyGrowth),
-                updatedAt: profile.normalSavings.updatedAt,
-              },
-              strictSavings: {
-                id: profile.strictSavings.id,
-                userId: profile.id,
-                balance: Number(profile.strictSavings.balance),
-                currency: profile.strictSavings.currency,
-                withdrawalThreshold: Number(profile.strictSavings.withdrawalThreshold),
-                totalSaved: Number(profile.strictSavings.totalSaved),
-                startDate: profile.strictSavings.startDate,
-                endDate: profile.strictSavings.endDate,
-                updatedAt: profile.strictSavings.updatedAt,
-              },
-              settings: {
-                theme: profile.settings?.theme || "dark",
-                biometricsEnabled: profile.settings?.biometricsEnabled ?? true,
-                notificationsEnabled: profile.settings?.notificationsEnabled ?? true,
-                strictModeEnabled: profile.settings?.strictModeEnabled ?? true,
-              },
-            });
-          }
-
-          // 2. Fetch transactions
-          const txnRes = await fetch(`${API_BASE}/transactions`, {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          });
-          if (txnRes.ok) {
-            const { data } = await txnRes.json();
-            const txns = data.transactions.map((t: any) => ({
-              ...t,
-              amount: Number(t.amount),
-            }));
-            set({ transactions: txns });
-          }
-
-          // 3. Fetch notifications
-          const notifRes = await fetch(`${API_BASE}/notifications`, {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          });
-          if (notifRes.ok) {
-            const { data } = await notifRes.json();
-            set({ notifications: data.notifications });
-          }
-        } catch (err) {
-          console.error("Failed to load dashboard data from API:", err);
-        }
-      },
-
-      // ── Actions: Main Wallet ────────────────────────────────────
-      depositToMain: async (amount, description = "Received Funds") => {
-        const { token } = get();
-        if (!token) return false;
-        try {
-          const res = await fetch(`${API_BASE}/wallet/deposit`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({ amount, description }),
-          });
-          if (res.ok) {
-            await get().fetchData();
-            return true;
-          }
-          const err = await res.json().catch(() => ({}));
-          console.error("Wallet deposit failed:", res.status, err);
-        } catch (err) {
-          console.error("Wallet deposit network error:", err);
-        }
-        return false;
-      },
-
-      withdrawFromMain: async (amount, description = "Sent Funds") => {
-        const { token } = get();
-        if (!token) return false;
-        try {
-          const res = await fetch(`${API_BASE}/wallet/withdraw`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({ amount, description }),
-          });
-          if (res.ok) {
-            await get().fetchData();
-            return true;
-          }
-          const err = await res.json().catch(() => ({}));
-          console.error("Wallet withdrawal failed:", res.status, err);
-        } catch (err) {
-          console.error("Wallet withdrawal network error:", err);
-        }
-        return false;
-      },
-
-      // ── Actions: Normal Savings ─────────────────────────────────
-      depositToNormalSavings: async (amount) => {
-        const { token } = get();
-        if (!token) return false;
-        try {
-          const res = await fetch(`${API_BASE}/savings/deposit`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({ amount }),
-          });
-          if (res.ok) {
-            await get().fetchData();
-            return true;
-          }
-          const err = await res.json().catch(() => ({}));
-          console.error("Savings deposit failed:", res.status, err);
-        } catch (err) {
-          console.error("Savings deposit network error:", err);
-        }
-        return false;
-      },
-
-      withdrawFromNormalSavings: async (amount) => {
-        const { token } = get();
-        if (!token) return false;
-        try {
-          const res = await fetch(`${API_BASE}/savings/withdraw`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({ amount }),
-          });
-          if (res.ok) {
-            await get().fetchData();
-            return true;
-          }
-          const err = await res.json().catch(() => ({}));
-          console.error("Savings withdrawal failed:", res.status, err);
-        } catch (err) {
-          console.error("Savings withdrawal network error:", err);
-        }
-        return false;
-      },
-
-      // ── Actions: Strict Savings ─────────────────────────────────
-      depositToStrictSavings: async (amount) => {
-        const { token } = get();
-        if (!token) return false;
-        try {
-          const res = await fetch(`${API_BASE}/strict-savings/deposit`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({ amount }),
-          });
-          if (res.ok) {
-            await get().fetchData();
-            return true;
-          }
-          const err = await res.json().catch(() => ({}));
-          console.error("Strict deposit failed:", res.status, err);
-        } catch (err) {
-          console.error("Strict deposit network error:", err);
-        }
-        return false;
-      },
-
-      initiateStrictSavingsWithdrawal: async (amount) => {
-        const { token } = get();
-        if (!token) return { status: "PENDING_VERIFICATION", amount };
-        try {
-          const res = await fetch(`${API_BASE}/strict-savings/withdraw`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({ amount }),
-          });
-
-          if (res.ok) {
-            const json = await res.json();
-            const { status, requestId, message } = json.data;
-
-            const requestObj = requestId
-              ? {
-                  id: requestId,
-                  amount,
-                  status: "PENDING_VERIFICATION" as const,
-                  expiresAt: new Date(Date.now() + 30 * 60000).toISOString(),
-                  createdAt: new Date().toISOString(),
-                }
-              : null;
-
-            set({
-              currentVerificationRequest: requestObj,
-            });
-
-            await get().fetchData();
-
-            return {
-              status,
-              requestId,
-              amount,
-              message,
-            };
-          }
-          const err = await res.json().catch(() => ({}));
-          console.error("Strict withdrawal failed:", res.status, err);
-        } catch (err) {
-          console.error("Strict withdrawal initiation failed:", err);
-        }
-        return { status: "PENDING_VERIFICATION", amount };
-      },
-
-      uploadProofDocument: async (file: File) => {
-        const { currentVerificationRequest, token } = get();
-        if (!currentVerificationRequest || !token) return null;
-
-        const formData = new FormData();
-        formData.append("document", file);
-        formData.append("requestId", currentVerificationRequest.id);
-
-        try {
-          const res = await fetch(`${API_BASE}/strict-savings/upload`, {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-            body: formData,
-          });
-
-          if (res.ok) {
-            const json = await res.json();
-            const { ai, ocr } = json.data;
-
-            const status = ai.approved ? "APPROVED" : "REJECTED";
-            const reasoning = ai.reason;
-
-            // Instantly finalize decision in database
-            const decideRes = await fetch(`${API_BASE}/strict-savings/decide`, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${token}`,
-              },
-              body: JSON.stringify({
-                requestId: currentVerificationRequest.id,
-                status,
-                reasoning,
-              }),
-            });
-
-            if (decideRes.ok) {
-              set({ currentVerificationRequest: null });
-              await get().fetchData();
-              return {
-                status,
-                reasoning,
-                ocr,
-                ai,
-              };
-            } else {
-              const decideErr = await decideRes.text().catch(() => "");
-              console.error("Strict savings decision finalization failed:", decideRes.status, decideErr);
-            }
-          } else {
-            const err = await res.json().catch(() => ({}));
-            console.error("Upload proof failed:", res.status, err);
-          }
-        } catch (err) {
-          console.error("Failed to upload and verify document:", err);
-        }
-        return null;
-      },
-
-      completeVerificationFlow: async (requestId, status, reason = "") => {
-        const { token } = get();
-        if (!token) return;
-        try {
-          const res = await fetch(`${API_BASE}/strict-savings/decide`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({ requestId, status, reasoning: reason }),
-          });
-          if (res.ok) {
-            set({ currentVerificationRequest: null });
-            await get().fetchData();
-          }
-        } catch (err) {
-          console.error("Failed to resolve verification request:", err);
-        }
-      },
-
-      updateThreshold: async (amount) => {
-        const { token } = get();
-        if (!token) return false;
-        try {
-          const res = await fetch(`${API_BASE}/strict-savings/threshold`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({ amount }),
-          });
-          if (res.ok) {
-            await get().fetchData();
-            return true;
-          }
-        } catch (err) {
-          console.error("Failed to update strict savings threshold:", err);
-        }
-        return false;
-      },
-
-      // ── Actions: General ────────────────────────────────────────
-      markNotificationsAsRead: async () => {
-        const { token } = get();
-        if (!token) return;
-        try {
-          const res = await fetch(`${API_BASE}/notifications/read-all`, {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          });
-          if (res.ok) {
-            await get().fetchData();
-          }
-        } catch (err) {
-          console.error("Failed to mark notifications as read:", err);
-        }
-      },
-
-      clearNotifications: async () => {
-        const { token } = get();
-        if (!token) return;
-        try {
-          const res = await fetch(`${API_BASE}/notifications/clear-all`, {
-            method: "DELETE",
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          });
-          if (res.ok) {
-            await get().fetchData();
-          }
-        } catch (err) {
-          console.error("Failed to clear notifications:", err);
-        }
-      },
-
-      updateSettings: async (newSettings) => {
-        const { token } = get();
-        if (!token) return false;
-        try {
-          const res = await fetch(`${API_BASE}/users/settings`, {
-            method: "PUT",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify(newSettings),
-          });
-          if (res.ok) {
-            await get().fetchData();
-            return true;
-          }
-        } catch (err) {
-          console.error("Failed to update settings:", err);
-        }
-        return false;
-      },
-
-      setTheme: async (theme) => {
-        await get().updateSettings({ theme });
-      },
-
-      resetAllData: async () => {
-        // Dev helper to clear client state
-        set({
-          user: mockUser,
-          wallet: mockWallet,
-          normalSavings: mockNormalSavings,
-          strictSavings: mockStrictSavings,
-          transactions: [],
-          notifications: [],
-          verificationRequests: [],
-          currentVerificationRequest: null,
-          token: null,
-        });
-      },
-    }),
-    {
-      name: "smartsave-wallet-storage",
+export const useSmartSaveStore = create<SmartSaveState>()((set, get) => {
+  /** Run an API action, refresh data on success, and remember the error on failure. */
+  async function run(action: () => Promise<unknown>): Promise<boolean> {
+    set({ lastError: null });
+    try {
+      await action();
+      await get().fetchData();
+      return true;
+    } catch (err) {
+      set({ lastError: messageOf(err) });
+      return false;
     }
-  )
-);
+  }
+
+  return {
+    status: "idle",
+    lastError: null,
+    ...empty,
+
+    load: async (profile) => {
+      set({ status: "loading", lastError: null });
+      try {
+        await api("/users/sync", { method: "POST", json: profile });
+        await get().fetchData();
+        set({ status: "ready" });
+      } catch (err) {
+        set({ status: "error", lastError: messageOf(err) });
+      }
+    },
+
+    fetchData: async () => {
+      const [{ profile }, { transactions }, { notifications }] = await Promise.all([
+        api<{ profile: unknown }>("/users/profile"),
+        api<{ transactions: Transaction[] }>("/transactions?limit=200"),
+        api<{ notifications: Notification[] }>("/notifications"),
+      ]);
+      set({
+        ...mapProfile(profile),
+        transactions: transactions.map((t) => ({ ...t, amount: Number(t.amount) })),
+        notifications,
+      });
+    },
+
+    depositToMain: (amount, description = "Added money") =>
+      run(() => api("/wallet/deposit", { method: "POST", json: { amount, description } })),
+
+    withdrawFromMain: (amount, description = "Sent money") =>
+      run(() => api("/wallet/withdraw", { method: "POST", json: { amount, description } })),
+
+    depositToNormalSavings: (amount) => run(() => api("/savings/deposit", { method: "POST", json: { amount } })),
+
+    withdrawFromNormalSavings: (amount) => run(() => api("/savings/withdraw", { method: "POST", json: { amount } })),
+
+    depositToStrictSavings: (amount) => run(() => api("/strict-savings/deposit", { method: "POST", json: { amount } })),
+
+    initiateStrictSavingsWithdrawal: async (amount) => {
+      let started: StrictWithdrawalStart | null = null;
+      const ok = await run(async () => {
+        const data = await api<{ requestId: string; expiresAt: string } & StrictWithdrawalStart>(
+          "/strict-savings/withdraw",
+          { method: "POST", json: { amount } }
+        );
+        started = { status: data.status, message: data.message };
+        if (data.status === "PENDING_VERIFICATION") {
+          set({
+            currentVerificationRequest: {
+              id: data.requestId,
+              amount,
+              status: "PENDING_VERIFICATION",
+              expiresAt: data.expiresAt,
+              createdAt: new Date().toISOString(),
+            },
+          });
+        }
+      });
+      return ok ? started : null;
+    },
+
+    uploadProofDocument: async (file) => {
+      const request = get().currentVerificationRequest;
+      if (!request) return null;
+      const form = new FormData();
+      form.append("requestId", request.id);
+      form.append("document", file);
+
+      set({ lastError: null });
+      try {
+        // The server reads the document, classifies it and decides. The browser only shows the result.
+        const data = await api<{
+          decision: "APPROVED" | "REJECTED";
+          ai: { reason: string; category: string; model: string };
+          ocr: VerificationResult["ocr"];
+        }>("/strict-savings/upload", { method: "POST", form });
+        set({ currentVerificationRequest: null });
+        await get().fetchData().catch(() => undefined);
+        return {
+          status: data.decision,
+          reasoning: data.ai.reason,
+          category: data.ai.category,
+          model: data.ai.model,
+          ocr: data.ocr,
+        };
+      } catch (err) {
+        // 409 = this request can no longer be used (expired, already decided),
+        // except when only the file was the problem (already used for another withdrawal).
+        if (err instanceof ApiError && err.status === 409 && err.code !== "DOCUMENT_ALREADY_USED") {
+          set({ currentVerificationRequest: null });
+        }
+        set({ lastError: messageOf(err) });
+        return null;
+      }
+    },
+
+    cancelVerification: async () => {
+      const request = get().currentVerificationRequest;
+      if (!request) return true;
+      const ok = await run(() =>
+        api("/strict-savings/decide", { method: "POST", json: { requestId: request.id, status: "REJECTED" } })
+      );
+      set({ currentVerificationRequest: null });
+      return ok;
+    },
+
+    updateThreshold: (amount) => run(() => api("/strict-savings/threshold", { method: "POST", json: { amount } })),
+
+    markNotificationsAsRead: async () => {
+      await run(() => api("/notifications/read-all", { method: "POST" }));
+    },
+
+    clearNotifications: async () => {
+      await run(() => api("/notifications/clear-all", { method: "DELETE" }));
+    },
+
+    updateSettings: (settings) => run(() => api("/users/settings", { method: "PUT", json: settings })),
+
+    setTheme: async (theme) => {
+      set({ settings: { ...get().settings, theme } });
+      await get().updateSettings({ theme });
+    },
+
+    resetAllData: () => set({ status: "idle", lastError: null, ...empty }),
+
+    resetDemo: async () => {
+      const ok = await run(() => api("/demo/reset", { method: "POST" }));
+      if (ok) set({ currentVerificationRequest: null });
+      return ok;
+    },
+  };
+});
+
+/**
+ * Read a few fields from the store. The component re-renders only when one of
+ * these fields changes, not on every store update.
+ */
+export function useStoreFields<K extends keyof SmartSaveState>(...keys: K[]): Pick<SmartSaveState, K> {
+  return useSmartSaveStore(
+    useShallow((s) => {
+      const picked = {} as Pick<SmartSaveState, K>;
+      for (const k of keys) picked[k] = s[k];
+      return picked;
+    })
+  );
+}
