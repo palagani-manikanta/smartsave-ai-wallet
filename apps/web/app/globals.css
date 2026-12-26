@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap");
 
 @import "tailwindcss";
 
@@ -55,69 +55,34 @@
   --shadow-lg: 0 10px 15px -3px rgba(0,0,0,0.4), 0 4px 6px -4px rgba(0,0,0,0.35);
   --shadow-xl: 0 20px 25px -5px rgba(0,0,0,0.45), 0 8px 10px -6px rgba(0,0,0,0.4);
   --shadow-2xl: 0 25px 50px -12px rgba(0,0,0,0.55);
-  --shadow-violet: 0 0 40px rgba(139,92,246,0.25), 0 0 80px rgba(139,92,246,0.10);
-  --shadow-emerald: 0 0 40px rgba(16,185,129,0.20), 0 0 80px rgba(16,185,129,0.08);
-  --shadow-cyan: 0 0 40px rgba(6,182,212,0.20);
-  --shadow-glass: 0 8px 32px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.05);
-
-  --animate-fade-in: fade-in 0.2s ease-out;
-  --animate-slide-up: slide-up 0.25s ease-out;
-  --animate-slide-down: slide-down 0.25s ease-out;
-  --animate-scale-in: scale-in 0.2s ease-out;
-  --animate-shimmer: shimmer 2s linear infinite;
-  --animate-pulse-glow: pulse-glow 2s ease-in-out infinite;
-  --animate-strict-shimmer: strict-shimmer 4s ease-in-out infinite;
-  --animate-count-up: count-up 0.3s ease-out;
-  --animate-float: float 3s ease-in-out infinite;
-  --animate-spin-slow: spin-slow 3s linear infinite;
 
   --max-width-app: 480px;
   --height-top-bar: 60px;
   --height-bottom-nav: 72px;
-
-  @keyframes fade-in {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
-  @keyframes slide-up {
-    from { opacity: 0; transform: translateY(16px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-  @keyframes slide-down {
-    from { opacity: 0; transform: translateY(-16px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-  @keyframes scale-in {
-    from { opacity: 0; transform: scale(0.95); }
-    to { opacity: 1; transform: scale(1); }
-  }
-  @keyframes shimmer {
-    from { background-position: 200% 0; }
-    to { background-position: -200% 0; }
-  }
-  @keyframes pulse-glow {
-    0%, 100% { opacity: 0.4; transform: scale(0.98); }
-    50% { opacity: 1; transform: scale(1); }
-  }
-  @keyframes strict-shimmer {
-    0% { transform: translateX(-200%) rotate(35deg); }
-    100% { transform: translateX(400%) rotate(35deg); }
-  }
-  @keyframes count-up {
-    from { opacity: 0; transform: translateY(8px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-  @keyframes float {
-    0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-6px); }
-  }
-  @keyframes spin-slow {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
-  }
 }
 
 /* ── Base Customizations ─────────────────────────────────────── */
+/* Tailwind v4 does not read tailwind.config.ts (no @config), so these
+   names used in the markup never existed. Without z-modal the modal sat
+   under the account cards and could not be clicked. */
+@utility z-nav {
+  z-index: 50;
+}
+@utility z-modal {
+  z-index: 100;
+}
+@utility z-toast {
+  z-index: 200;
+}
+@utility text-2xs {
+  font-size: 0.6875rem;
+  line-height: 1rem;
+}
+@utility text-3xs {
+  font-size: 0.625rem;
+  line-height: 0.875rem;
+}
+
 @layer base {
   :root,
   [data-theme="dark"] {
@@ -211,94 +176,24 @@
 }
 
 /* ── Custom Utilities ────────────────────────────────────────── */
-.glass {
-  background: hsl(var(--glass-bg));
-  border: 1px solid hsl(var(--glass-border));
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-}
-
-.glass-strong {
-  background: hsl(var(--bg-surface) / 0.8);
-  border: 1px solid hsl(var(--border-subtle));
-  backdrop-filter: blur(40px);
-  -webkit-backdrop-filter: blur(40px);
-}
-
+/* Account cards use one flat colour each. (The old gradients ended with
+   "100" instead of "100%", so browsers dropped them anyway.) */
 .gradient-wallet {
-  background: linear-gradient(
-    145deg,
-    var(--gradient-wallet-from) 0%,
-    var(--gradient-wallet-via) 50%,
-    var(--gradient-wallet-to) 100
-  );
+  background: var(--gradient-wallet-via);
 }
 
 .gradient-savings {
-  background: linear-gradient(
-    145deg,
-    var(--gradient-savings-from) 0%,
-    var(--gradient-savings-via) 50%,
-    var(--gradient-savings-to) 100
-  );
+  background: var(--gradient-savings-via);
 }
 
 .gradient-strict {
-  background: linear-gradient(
-    145deg,
-    var(--gradient-strict-from) 0%,
-    var(--gradient-strict-via) 50%,
-    var(--gradient-strict-to) 100
-  );
-}
-
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+  background: var(--gradient-strict-via);
 }
 
 .number-font {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
-}
-
-.balance-hidden {
-  filter: blur(8px);
-  user-select: none;
-}
-
-.pb-safe {
-  padding-bottom: calc(env(safe-area-inset-bottom) + 72px);
-}
-
-.pt-safe {
-  padding-top: max(env(safe-area-inset-top), 0px);
-}
-
-.glow-violet {
-  box-shadow: 0 0 40px rgba(139, 92, 246, 0.25), 0 0 80px rgba(139, 92, 246, 0.10);
-}
-
-.glow-emerald {
-  box-shadow: 0 0 40px rgba(16, 185, 129, 0.20), 0 0 80px rgba(16, 185, 129, 0.08);
-}
-
-.strict-shimmer::after {
-  content: '';
-  position: absolute;
-  top: -50%;
-  left: -30%;
-  width: 25%;
-  height: 200%;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(139, 92, 246, 0.12),
-    transparent
-  );
-  transform: rotate(35deg);
-  animation: strict-shimmer 4s ease-in-out infinite;
-  pointer-events: none;
 }
 
 /* ── App Shell Custom Classes ────────────────────────────────── */
@@ -310,10 +205,10 @@
   position: relative;
   background-color: hsl(var(--bg-base));
 }
-
-.page-content {
-  padding-left: 1rem;
-  padding-right: 1rem;
-  padding-top: 1rem;
-  padding-bottom: 6rem;
+/* Wide screens: a little more room; navigation moves to the top bar. */
+@media (min-width: 1024px) {
+  .app-container {
+    max-width: 560px;
+  }
 }
+

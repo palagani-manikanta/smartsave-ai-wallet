@@ -4,18 +4,17 @@ import json
 import logging
 import time
 import re
-from datetime import datetime
 from typing import Dict, Any, Optional
 from pydantic import BaseModel, Field
 from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
-import google.generativeai as genai
-from mcp.server.fastmcp import FastMCP
+from google import genai
+from google.genai import types as genai_types
 import uvicorn
 
 # Load environment variables
-load_dotenv()
+# Only this service's own .env (not a .env further up, which may set PORT for the API).
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
 # Setup logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -23,18 +22,29 @@ logger = logging.getLogger("smartsave-ai-server")
 
 # Configure Gemini if key is provided
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_TIMEOUT_S = float(os.getenv("GEMINI_TIMEOUT_S", "20"))
+# Total time for all Gemini attempts on one bill. A second attempt is made only
+# if it can finish inside this budget; otherwise the keyword rules answer.
+# This keeps /verify well under the API's timeout for this service (45 s).
+GEMINI_BUDGET_S = float(os.getenv("GEMINI_BUDGET_S", "30"))
+_gemini_client = None
 if GEMINI_API_KEY:
-    genai.configure(api_key=GEMINI_API_KEY)
-    logger.info("📡 Google Gemini API client configured successfully.")
+    # google-genai replaces the deprecated google-generativeai package.
+    _gemini_client = genai.Client(
+        api_key=GEMINI_API_KEY,
+        http_options=genai_types.HttpOptions(timeout=int(GEMINI_TIMEOUT_S * 1000)),
+    )
+    logger.info("Gemini API configured.")
 else:
-    logger.warning("🛑 GEMINI_API_KEY not found in environment. Running in semantic heuristic mode.")
+    logger.warning("GEMINI_API_KEY not set. Using the built-in keyword rules.")
 
 # ── Pydantic Request/Response Models ────────────────────────────────
 
 class OCRFields(BaseModel):
-    merchant: str = "Unknown Merchant"
-    date: str = ""
-    amount: str = "0.00"
+    merchant: Optional[str] = "Unknown Merchant"
+    date: Optional[str] = None
+    amount: Optional[str] = "0.00"
 
 class OCRPayload(BaseModel):
     rawText: str = ""
@@ -102,33 +112,32 @@ def local_heuristic_classify(payload: OCRPayload) -> Dict[str, Any]:
     
     # Extract keywords from rawText or fields
     text_corpus = (payload.rawText or "").lower()
-    merchant = (payload.merchant or (payload.fields.merchant if payload.fields else "unknown")).lower()
-    amount = float(payload.amount or (payload.fields.amount if payload.fields else "0.00") or "0.00")
+    merchant = (payload.merchant or (payload.fields.merchant if payload.fields else None) or "unknown").lower()
 
     # Define classification map — ORDER MATTERS: essential checks run first
     rules = [
         # ── MEDICAL / HEALTH ───────────────────────────────────────────────────
         (
-            r"\b(?:medical|hospital|clinic|health|doctor|dentist|pharmacy|er|care|emergency room|"
-            r"patient|prescription|treatment|diagnosis|surgery|nursing|physiotherapy|"
+            r"\b(?:medical|hospital|clinic|doctor|dentist|pharmacy|pharmacist|chemist|emergency room|"
+            r"patient|prescription|treatment|diagnosis|surgery|nursing|physiotherapy|medicine|"
             r"ward|outpatient|inpatient|laboratory|lab report|blood test|x-?ray|mri|"
             r"consultation|specialist|pediatric|gynecology|orthopedic|cardiology)\b",
             "Medical", True
         ),
         # ── EDUCATION / SCHOOL ─────────────────────────────────────────────────
         (
-            r"\b(?:school|college|university|tuition|textbook|course|"
-            r"admission|enrollment|semester|academic|lecture|faculty|"
+            r"\b(?:school|college|university|tuition|textbook|"
+            r"admission|enrollment|semester|"
             r"daycare|day care|nursery|kindergarten|preschool|"
             r"high school|primary school|secondary school|boarding school|"
             r"tuition fee|admission fee|exam fee|school fee|sports fee|transport fee|"
             r"library fee|registration fee|lab fee|laboratory fee|"
-            r"student|fees|term fee|annual fee|educational|institution)\b",
+            r"term fee|educational)\b",
             "Education", True
         ),
         # ── ELECTRICITY / POWER ────────────────────────────────────────────────
         (
-            r"\b(?:electric|electricity|power|con edison|pge|energy bill|kwh|"
+            r"\b(?:electricity|electric bill|electric company|con edison|pge|energy bill|kwh|"
             r"kilowatt|meter reading|power bill|light bill|energy charge)\b",
             "Electricity", True
         ),
@@ -153,27 +162,27 @@ def local_heuristic_classify(payload: OCRPayload) -> Dict[str, Any]:
         ),
         # ── RENT / HOUSING ────────────────────────────────────────────────────
         (
-            r"\b(?:rent|lease|landlord|real estate|apartment|housing|tenancy|"
-            r"monthly rent|rental payment|property|accommodation)\b",
+            r"\b(?:rent|lease|landlord|apartment|housing|tenancy|"
+            r"monthly rent|rental payment|rent receipt)\b",
             "Rent", True
         ),
         # ── INSURANCE ─────────────────────────────────────────────────────────
         (
-            r"\b(?:insurance|geico|allstate|progressive|state farm|health insurance|"
-            r"premium|policy|coverage|indemnity|life insurance|motor insurance|"
+            r"\b(?:insurance|geico|allstate|state farm|health insurance|"
+            r"insurance premium|policy number|indemnity|life insurance|motor insurance|"
             r"insurance payment|insurance receipt)\b",
             "Insurance", True
         ),
         # ── GOVERNMENT / TAX / LEGAL ──────────────────────────────────────────
         (
-            r"\b(?:dmv|tax|irs|fine|license|government|fee|passport|visa|"
-            r"court|legal|municipality|civic|revenue|council tax|income tax)\b",
+            r"\b(?:dmv|irs|government fee|passport|visa application|court fee|traffic fine|"
+            r"license renewal|municipality|municipal|council tax|income tax|property tax|tax payment)\b",
             "Government Fee", True
         ),
         # ── TRANSPORTATION ────────────────────────────────────────────────────
         (
-            r"\b(?:uber|lyft|transit|metro|subway|bus|train|ticket|airline|"
-            r"flight|taxi|cab|commute|toll|transport|fuel bill|petrol bill)\b",
+            r"\b(?:uber|lyft|transit|metro|subway|bus fare|bus pass|train|railway|"
+            r"taxi|cab fare|commute|toll|fuel bill|petrol bill)\b",
             "Transportation", True
         ),
         # ── GROCERIES / FOOD ESSENTIALS ───────────────────────────────────────
@@ -185,8 +194,7 @@ def local_heuristic_classify(payload: OCRPayload) -> Dict[str, Any]:
         # ── EMERGENCY REPAIRS ─────────────────────────────────────────────────
         (
             r"\b(?:repair|mechanic|plumber|plumbing|locksmith|handyman|"
-            r"maintenance|home repair|car repair|hvac|electrician|"
-            r"emergency service|service call|fix)\b",
+            r"home repair|car repair|hvac|electrician)\b",
             "Emergency Repairs", True
         ),
         # ── NON-ESSENTIAL: RESTAURANT / FOOD OUT ──────────────────────────────
@@ -197,7 +205,7 @@ def local_heuristic_classify(payload: OCRPayload) -> Dict[str, Any]:
         ),
         # ── NON-ESSENTIAL: GAMING ─────────────────────────────────────────────
         (
-            r"\b(?:gaming|steam|playstation|xbox|nintendo|epic games|riot|"
+            r"\b(?:gaming|games?|gamestop|steam|playstation|ps5|xbox|nintendo|epic games|riot|"
             r"game pass|game console|video game|esports)\b",
             "Gaming", False
         ),
@@ -209,13 +217,13 @@ def local_heuristic_classify(payload: OCRPayload) -> Dict[str, Any]:
         ),
         # ── NON-ESSENTIAL: ENTERTAINMENT ──────────────────────────────────────
         (
-            r"\b(?:movie|cinema|theater|theatre|concert|ticketmaster|"
+            r"\b(?:movie|cinema|theater|theatre|concerts?|ticketmaster|arena|"
             r"theme park|amusement|entertainment venue|nightclub|bar)\b",
             "Entertainment", False
         ),
         # ── NON-ESSENTIAL: VACATION / TRAVEL ──────────────────────────────────
         (
-            r"\b(?:hotel|resort|vacation|cruise|booking|airbnb|trip|holiday|"
+            r"\b(?:hotel|resort|vacation|cruise|airbnb|holiday|airline|flight|"
             r"travel agency|leisure travel|tourist)\b",
             "Vacation", False
         ),
@@ -246,40 +254,68 @@ def local_heuristic_classify(payload: OCRPayload) -> Dict[str, Any]:
     ]
 
 
+    # Score every category instead of taking the first match: a bill can mention
+    # words from several. A hit in the merchant name counts double.
+    best = {True: (0, ""), False: (0, "")}
     for pattern, category, is_essential in rules:
-        if re.search(pattern, merchant) or re.search(pattern, text_corpus):
-            reason_statement = f"Merchant '{merchant.title()}' or document contents recognized under '{category}' category, which is classified as {'essential' if is_essential else 'non-essential'}."
-            return {
-                "approved": is_essential,
-                "essential": is_essential,
-                "category": category,
-                "confidence": 0.95,
-                "reason": reason_statement,
-                "model": "heuristic-fallback"
-            }
+        hits = {m.lower() for m in re.findall(pattern, text_corpus)}
+        merchant_hits = {m.lower() for m in re.findall(pattern, merchant)}
+        score = len(hits) + 2 * len(merchant_hits)
+        if score > best[is_essential][0]:
+            best[is_essential] = (score, category)
 
-    # Default category mapping
+    ess_score, ess_category = best[True]
+    non_score, non_category = best[False]
+    name = merchant.title()
+
+    if ess_score == 0 and non_score == 0:
+        # Nothing matched: do not approve, and say so plainly.
+        return {
+            "approved": False,
+            "essential": False,
+            "category": "Unrecognized",
+            "confidence": 0.5,
+            "reason": f"Could not match '{name}' or the document text to an essential expense category, so the withdrawal is not approved.",
+            "model": "heuristic-fallback",
+        }
+
+    # A wrong rejection can be fixed by uploading a better bill; a wrong payout
+    # cannot be undone. So a tie goes to non-essential.
+    if ess_score > non_score:
+        mixed = non_score > 0
+        return {
+            "approved": True,
+            "essential": True,
+            "category": ess_category,
+            "confidence": 0.7 if mixed else 0.95,
+            "reason": f"'{name}' looks like a {ess_category} expense, which is essential."
+            + (f" Some words also suggest {non_category}." if mixed else ""),
+            "model": "heuristic-fallback",
+        }
+
+    mixed = ess_score > 0
     return {
         "approved": False,
         "essential": False,
-        "category": "Shopping",
-        "confidence": 0.90,
-        "reason": f"Document merchant '{merchant.title()}' or contents did not match any standard essential categories. Defaulted to Shopping (non-essential).",
-        "model": "heuristic-fallback"
+        "category": non_category,
+        "confidence": 0.7 if mixed else 0.95,
+        "reason": f"'{name}' looks like a {non_category} expense, which is not essential."
+        + (f" Some words suggest {ess_category}, but not clearly enough to unlock strict savings." if mixed else ""),
+        "model": "heuristic-fallback",
     }
 
 # ── Gemini Invoker with Retry and Timeout ──────────────────────────
 
 def gemini_classify(payload: OCRPayload) -> Dict[str, Any]:
     """Query Google Gemini API using generativeai library."""
-    if not GEMINI_API_KEY:
-        logger.warning("No GEMINI_API_KEY — using heuristic classifier")
+    if _gemini_client is None:
+        logger.warning("No GEMINI_API_KEY, using the keyword rules")
         return local_heuristic_classify(payload)
 
     # Resolve all available fields — top-level take priority, then nested fields object
-    merchant = payload.merchant or (payload.fields.merchant if payload.fields else "Unknown Merchant")
-    date = payload.date or (payload.fields.date if payload.fields else datetime.today().strftime("%Y-%m-%d"))
-    amount = payload.amount or (payload.fields.amount if payload.fields else "0.00")
+    merchant = payload.merchant or (payload.fields.merchant if payload.fields else None) or "Unknown Merchant"
+    date = payload.date or (payload.fields.date if payload.fields else None) or "not found on the document"
+    amount = payload.amount or (payload.fields.amount if payload.fields else None) or "0.00"
     raw_text = payload.rawText or ""
 
     user_content = f"""Verify the following OCR receipt/invoice metadata and classify the expense:
@@ -293,23 +329,24 @@ Based on the above, determine if this is an ESSENTIAL or NON-ESSENTIAL expense a
 
     logger.info(f"Gemini prompt prepared — merchant: {merchant}, amount: {amount}, rawText chars: {len(raw_text)}")
 
-    # Retry parameters (up to 3 retries, exponential backoff)
-    max_retries = 3
+    # At most 2 attempts, and only while GEMINI_BUDGET_S allows (see above).
+    max_retries = 2
     base_backoff = 1.0
 
+    started = time.monotonic()
     for attempt in range(max_retries):
         try:
             logger.info(f"Querying Gemini API (Attempt {attempt + 1}/{max_retries})...")
             
-            # Use gemini-2.5-flash as the standard fast cost-effective text model
-            model = genai.GenerativeModel("gemini-2.5-flash")
-            
-            # Execute generation
-            response = model.generate_content(
-                f"{SYSTEM_PROMPT}\n{user_content}",
-                generation_config={"response_mime_type": "application/json"}
+            response = _gemini_client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=user_content,
+                config=genai_types.GenerateContentConfig(
+                    system_instruction=SYSTEM_PROMPT,
+                    response_mime_type="application/json",
+                ),
             )
-            
+
             if response and response.text:
                 clean_text = response.text.strip()
                 # Clean code blocks if LLM ignored strict instructions
@@ -320,57 +357,33 @@ Based on the above, determine if this is an ESSENTIAL or NON-ESSENTIAL expense a
                 # Confirm all keys are present
                 keys = ["approved", "essential", "category", "confidence", "reason"]
                 if all(k in parsed_json for k in keys):
-                    parsed_json["model"] = "gemini-2.5-flash"
+                    parsed_json["model"] = GEMINI_MODEL
+                    # The model's "approved" must agree with "essential".
+                    parsed_json["approved"] = bool(parsed_json["essential"]) and bool(parsed_json["approved"])
+                    parsed_json["confidence"] = max(0.0, min(1.0, float(parsed_json["confidence"])))
                     return parsed_json
 
             raise ValueError("Empty or invalid structured JSON returned by model.")
 
         except Exception as e:
             logger.warning(f"Gemini generation attempt {attempt + 1} failed: {e}")
-            if attempt < max_retries - 1:
-                time.sleep(base_backoff * (2 ** attempt))
+            backoff = base_backoff * (2 ** attempt)
+            elapsed = time.monotonic() - started
+            if attempt < max_retries - 1 and elapsed + backoff + GEMINI_TIMEOUT_S <= GEMINI_BUDGET_S:
+                time.sleep(backoff)
             else:
                 logger.error("All Gemini API attempts failed. Falling back to local semantic parser.")
                 return local_heuristic_classify(payload)
 
     return local_heuristic_classify(payload)
 
-# ── FastMCP Server Instantiation ──────────────────────────────────
+# ── HTTP API ──────────────────────────────────────────────────────
 
-mcp = FastMCP("AI-Verification-Server")
+app = FastAPI(title="SmartSave AI Verification Service", version="1.1.0")
 
-@mcp.tool()
-def verify_expense(ocr_data: dict) -> dict:
-    """Classify whether the OCR parsed document represents an ESSENTIAL or NON-ESSENTIAL expense."""
-    logger.info("MCP Tool verify_expense called.")
-    try:
-        payload = OCRPayload(**ocr_data)
-        return gemini_classify(payload)
-    except Exception as e:
-        logger.error(f"MCP Tool error: {e}")
-        return {
-            "approved": False,
-            "essential": False,
-            "category": "Unknown",
-            "confidence": 0.00,
-            "reason": f"Error parsing input data: {str(e)}",
-            "model": "error-state"
-        }
-
-# ── FastAPI REST Layer ────────────────────────────────────────────
-
-app = FastAPI(title="SmartSave AI Verification Service", version="1.0.0")
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 @app.post("/verify", response_model=VerificationResponse)
-async def verify_endpoint(payload: OCRPayload):
+def verify_endpoint(payload: OCRPayload):
     """Exposes HTTP REST endpoint for expense document classification verification."""
     try:
         result = gemini_classify(payload)
@@ -381,13 +394,28 @@ async def verify_endpoint(payload: OCRPayload):
 
 @app.get("/health")
 def health():
-    return {"status": "UP", "timestamp": datetime.utcnow().isoformat()}
+    return {"status": "UP", "mode": "gemini" if GEMINI_API_KEY else "heuristic"}
 
-# Entrypoint for running FastAPI or MCP
+def build_mcp():
+    """Optional MCP (stdio) interface with the same classifier."""
+    from mcp.server.fastmcp import FastMCP
+
+    mcp = FastMCP("AI-Verification-Server")
+
+    @mcp.tool()
+    def verify_expense(ocr_data: dict) -> dict:
+        """Classify whether an OCR-read receipt is an ESSENTIAL or NON-ESSENTIAL expense."""
+        try:
+            return gemini_classify(OCRPayload(**ocr_data))
+        except Exception as e:  # noqa: BLE001
+            return {"approved": False, "essential": False, "category": "Unknown", "confidence": 0.0,
+                    "reason": f"Error parsing input data: {e}", "model": "error-state"}
+
+    return mcp
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "mcp":
-        logger.info("Starting FastMCP stdio loop...")
-        mcp.run()
+        build_mcp().run()
     else:
-        logger.info("Starting FastAPI HTTP REST server...")
-        uvicorn.run(app, host="0.0.0.0", port=5002)
+        uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "5002")))
