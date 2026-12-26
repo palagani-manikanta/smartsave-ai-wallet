@@ -1,6 +1,10 @@
 # Progress
 
-Work log for the `claude/smartsave-fix` branch. Read this first before continuing.
+Work log. Read this first before continuing.
+
+Nights 1 to 9 were on `claude/smartsave-fix` (pull request #3). From night 10 each night has its
+own branch `claude/smartsave-YYYY-MM-DD-<topic>` and one pull request. While an earlier pull
+request is still open, the new branch starts from it.
 
 ## Night 1 (2026-12-18)
 
@@ -464,6 +468,55 @@ Continued from commit 63b763f (CI was green on it, all jobs).
 3. Try OCR on real phone photos of bills.
 4. Test `start-dev.ps1` on Windows.
 
+## Night 10 (2026-12-27)
+
+Branch `claude/smartsave-2026-12-27-checks`, made from `claude/smartsave-fix` (commit 1c6f027,
+CI green), because that branch is not merged yet. Opened pull request #3 for `claude/smartsave-fix`
+first, since it never had one.
+
+### Done
+
+- **Wallet service failed under load (money path bug)**: 20 savings deposits sent at the same time
+  gave 5 errors. psycopg2's pool raises "connection pool exhausted" at once when its 10
+  connections are busy, so the service answered 500, and the API told the user "check your
+  balance". No money was lost (balances stayed right), but real requests failed. Now a transfer
+  waits for a free connection (up to `WALLET_DB_WAIT_S`, default 10 s, and never past its
+  deadline). If none frees up it answers 503 with `applied: false`. Pool creation is behind a lock.
+- **API**: when a single-attempt transfer gets `applied: false`, the user sees "No money was
+  moved" instead of "check your balance". Transfers with retries still use the reference lookup.
+- **Smoke test**: new check, 30 parallel savings deposits must all succeed and the totals add up.
+- **CI**: the browser smoke test (`scripts/ui-smoke.mjs`) now runs in the Docker Compose job and
+  keeps its screenshots as a build artifact. Before, it only ran by hand.
+- `WALLET_DB_POOL_SIZE` and `WALLET_DB_WAIT_S` documented in `.env.example`, Compose and README.
+
+### Tested tonight
+
+- API tests 61 passed (2 new; the "busy" one fails on the old code, checked).
+  Python: OCR 19, AI 23, wallet 16 (2 new; both fail on the old code, checked).
+  Typecheck web and API and API build pass.
+- All 5 services on this machine with PostgreSQL 16 (`start-dev.sh`): `scripts/smoke-test.sh`
+  17/17; `scripts/ui-smoke.mjs` 15 steps passed. With the old wallet service the new smoke check
+  fails (20 x 200, 10 x 503); with the new one it passes.
+- By hand: 40 parallel deposits of $25 from a $1,000 wallet: 40 succeeded, savings $1,000.
+  Then 40 parallel withdrawals of $30: 33 succeeded, 7 refused for lack of money, no 500s.
+
+### Still broken or not done
+
+- Real Clerk sign-in not tested with real keys. Gemini not called for real.
+- OCR straightening tested only on generated photos, not real phone photos.
+- `start-dev.ps1` not run on Windows.
+- A user can open several strict withdrawal requests at once that add up to more than the
+  strict balance. Only one at a time can be paid (the wallet service refuses the rest), so no
+  money is lost, but the extra requests are only refused at upload time.
+
+### Next steps (in order)
+
+1. Check that CI passes with the new browser test job.
+2. Real Clerk sign-in with test keys.
+3. Consider refusing a new strict request when open ones already cover the balance.
+4. Try OCR on real phone photos of bills.
+5. Test `start-dev.ps1` on Windows.
+
 ## Env variables to set for real keys
 
 In `.env` at the repo root (see `.env.example`):
@@ -475,3 +528,4 @@ In `.env` at the repo root (see `.env.example`):
   `GEMINI_TIMEOUT_S` default 20, `GEMINI_BUDGET_S` default 30)
 - Optional: `OCR_MAX_PDF_PAGES` (default 5)
 - Optional: `SERVICE_TIMEOUT_MS` (default 15000), `TRANSFER_DEADLINE_GRACE_MS` (default 2000)
+- Optional: `WALLET_DB_POOL_SIZE` (default 10), `WALLET_DB_WAIT_S` (default 10)
