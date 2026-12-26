@@ -36,6 +36,9 @@ export class TransferUncertainError extends ServiceUnavailableError {
   }
 }
 
+const notApplied = (body: unknown) =>
+  !!body && typeof body === "object" && (body as { applied?: unknown }).applied === false;
+
 export async function transfer(input: TransferInput): Promise<TransferResult> {
   const retries = input.reference ? 2 : 0;
   // After this time the wallet service will not commit this transfer any more.
@@ -58,6 +61,13 @@ export async function transfer(input: TransferInput): Promise<TransferResult> {
       if (err.status === 404) throw new NotFoundError(message);
       if (err.status === 409) throw new ConflictError(message);
       if (err.status >= 400 && err.status < 500) throw new ValidationError(message);
+    }
+    // "applied": false means that attempt stopped before commit. With no
+    // reference there was only one attempt, so no money moved for sure. (With
+    // retries an earlier attempt might still have committed, so those go to
+    // the reference lookup below instead.)
+    if (err instanceof ServiceCallError && retries === 0 && notApplied(err.body)) {
+      throw new ServiceUnavailableError("The wallet service is busy. No money was moved. Please try again.");
     }
     if (err instanceof ServiceCallError && err.reached) throw new TransferUncertainError(deadlineMs);
     throw new ServiceUnavailableError("The wallet service is not responding. No money was moved. Please try again.");

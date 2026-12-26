@@ -399,6 +399,23 @@ describe("payout answer lost (wallet replied after the timeout)", () => {
     expect(res.body.message).toContain("check your balance");
   });
 
+  it("a deposit the wallet service says it did not apply (busy) says no money moved", async () => {
+    stub.handlers["/transfer"] = () => ({
+      status: 503,
+      body: { detail: "The wallet service is busy. Nothing was applied.", applied: false },
+    });
+    const res = await request(app).post("/api/v1/savings/deposit").set(auth).send({ amount: 5 });
+    expect(res.status).toBe(503);
+    expect(res.body.message).toContain("No money was moved");
+  });
+
+  it("a 500 without applied:false is still treated as unknown", async () => {
+    stub.handlers["/transfer"] = () => ({ status: 500, body: { detail: "Internal Server Error" } });
+    const res = await request(app).post("/api/v1/savings/deposit").set(auth).send({ amount: 5 });
+    expect(res.status).toBe(503);
+    expect(res.body.message).toContain("check your balance");
+  });
+
   // If the API stops between the payout and saving the result, the request is
   // left pending although the money moved. These tests set up that state.
   async function paidButPending() {
