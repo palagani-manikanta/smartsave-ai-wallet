@@ -1,30 +1,16 @@
 import "./env-bootstrap";
-import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
+import { clerkMiddleware } from "@clerk/nextjs/server";
+import { NextResponse } from "next/server";
+import { IS_DEMO } from "./lib/demo";
 
-// Define public routes that don't require authentication
-const isPublicRoute = createRouteMatcher([
-  "/sign-in(.*)",
-  "/sign-up(.*)",
-  "/sso-callback(.*)",
-  "/api/webhooks(.*)",
-]);
-
-export default clerkMiddleware(async (auth, request) => {
-  // Developer bypass check to ensure zero blockage
-  if (request.cookies.get("dev_bypass")?.value === "true") {
-    return;
-  }
-
-  if (!isPublicRoute(request)) {
-    await auth.protect();
-  }
-});
+// Clerk's middleware only makes the session readable with auth(). It does not decide
+// who may see a page: app/(dashboard)/layout.tsx does that, and the API checks every call.
+// Demo mode has no Clerk, so the middleware does nothing.
+export default IS_DEMO ? () => NextResponse.next() : clerkMiddleware();
 
 export const config = {
   matcher: [
-    // Skip Next.js internals and all static files
-    "/((?!_next|[^?]*\\.[\\w]+$).*)",
-    // Always run for API routes
-    "/(api|trpc)(.*)",
+    // Skip Next.js internals, static files and the API proxy (the API checks auth itself).
+    "/((?!_next|api/v1|[^?]*\\.[\\w]+$).*)",
   ],
 };

@@ -1,87 +1,70 @@
-version: "3.8"
+# One command: docker compose up --build
+# Without a .env file this starts in demo mode with no paid keys.
+# Copy .env.example to .env to change passwords or use Clerk and Gemini.
+
+x-db-url: &db-url postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-smartsave-local}@db:5432/${POSTGRES_DB:-smartsave}?schema=public
 
 services:
   db:
     image: postgres:15-alpine
-    container_name: smartsave-db
-    restart: always
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgrespassword
-      POSTGRES_DB: smartsave
-    ports:
-      - "5432:5432"
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smartsave-local}
+      POSTGRES_DB: ${POSTGRES_DB:-smartsave}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d smartsave"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
 
   ocr-server:
-    build:
-      context: ./mcp/ocr-server
-    container_name: smartsave-ocr-server
-    restart: always
-    ports:
-      - "5001:5001"
+    build: ./mcp/ocr-server
+    restart: unless-stopped
     environment:
-      - PORT=5001
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5001/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
+      PORT: 5001
+      OCR_MAX_PDF_PAGES: ${OCR_MAX_PDF_PAGES:-5}
 
   ai-server:
-    build:
-      context: ./mcp/ai-server
-    container_name: smartsave-ai-server
-    restart: always
-    ports:
-      - "5002:5002"
+    build: ./mcp/ai-server
+    restart: unless-stopped
     environment:
-      - PORT=5002
-      - GEMINI_API_KEY=${GEMINI_API_KEY}
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5002/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
+      PORT: 5002
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_TIMEOUT_S: ${GEMINI_TIMEOUT_S:-20}
+      GEMINI_BUDGET_S: ${GEMINI_BUDGET_S:-30}
 
   wallet-server:
-    build:
-      context: ./mcp/wallet-server
-    container_name: smartsave-wallet-server
-    restart: always
-    ports:
-      - "5003:5003"
+    build: ./mcp/wallet-server
+    restart: unless-stopped
     environment:
-      - PORT=5003
-      - DATABASE_URL=postgresql://postgres:postgrespassword@db:5432/smartsave?schema=public
+      PORT: 5003
+      DATABASE_URL: *db-url
     depends_on:
       db:
         condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5003/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
 
   server:
     build:
-      context: ./server
-    container_name: smartsave-express-server
-    restart: always
+      context: .
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
     ports:
       - "5000:5000"
     environment:
-      - PORT=5000
-      - NODE_ENV=production
-      - DATABASE_URL=postgresql://postgres:postgrespassword@db:5432/smartsave?schema=public
-      - CLERK_SECRET_KEY=${CLERK_SECRET_KEY}
-      - CLERK_PUBLISHABLE_KEY=${CLERK_PUBLISHABLE_KEY}
+      PORT: 5000
+      NODE_ENV: production
+      DATABASE_URL: *db-url
+      DEMO_MODE: ${DEMO_MODE:-true}
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
+      OCR_SERVICE_URL: http://ocr-server:5001
+      AI_SERVICE_URL: http://ai-server:5002
+      WALLET_SERVICE_URL: http://wallet-server:5003
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
     depends_on:
       db:
         condition: service_healthy
@@ -91,26 +74,23 @@ services:
         condition: service_healthy
       wallet-server:
         condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
 
   web:
     build:
-      context: ./apps/web
-    container_name: smartsave-web-client
-    restart: always
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_DEMO_MODE: ${NEXT_PUBLIC_DEMO_MODE:-true}
+        NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
+        API_PROXY_URL: http://server:5000
+    restart: unless-stopped
     ports:
       - "3000:3000"
     environment:
-      - PORT=3000
-      - NODE_ENV=production
-      - NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}
-      - NEXT_PUBLIC_API_URL=http://server:5000/api/v1
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
     depends_on:
-      - server
+      server:
+        condition: service_healthy
 
 volumes:
   postgres_data:

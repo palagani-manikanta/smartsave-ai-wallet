@@ -68,6 +68,8 @@ export interface Transaction {
   classification?: ExpenseClassification;
   createdAt: string;
   icon?: string;
+  /** Same on both rows of a move between the user's own accounts. */
+  transferId?: string | null;
 }
 
 export interface Transfer {
@@ -100,8 +102,8 @@ export type VerificationRequestStatus =
   | "VERIFYING"
   | "APPROVED"
   | "REJECTED"
-  | "EXPIRED"
-  | "AUTO_APPROVED";
+  | "CANCELLED"
+  | "EXPIRED";
 
 export interface VerificationRequest {
   id: string;

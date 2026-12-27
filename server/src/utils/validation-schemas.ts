@@ -1,45 +1,50 @@
 import { z } from "zod";
 
-// ── User Validation ───────────────────────────────────────────────
+// Money: positive, at most 2 decimal places, below a sane upper bound.
+export const money = z
+  .number({ error: (issue) => (issue.input === undefined ? "Amount is required" : "Amount must be a number") })
+  .positive("Amount must be greater than zero")
+  .max(1_000_000, "Amount is too large")
+  .refine((n) => Math.abs(Math.round(n * 100) - n * 100) < 1e-6, "Amount can have at most 2 decimal places");
+
+const description = z.string().trim().max(100, "Description is too long").optional();
 
 export const syncUserSchema = z.object({
-  firstName: z.string().min(1, "First name is required"),
-  lastName: z.string().min(1, "Last name is required"),
-  email: z.string().email("Invalid email address"),
-  avatarUrl: z.string().url("Invalid avatar URL").optional().nullable(),
+  firstName: z.string().trim().max(100).default(""),
+  lastName: z.string().trim().max(100).default(""),
+  email: z.string().trim().pipe(z.email("Invalid email address")),
+  avatarUrl: z.url("Invalid avatar URL").max(2048).optional().nullable(),
 });
 
-// ── Wallet / Transaction Validation ───────────────────────────────
+export const amountSchema = z.object({ amount: money, description });
 
-export const depositSchema = z.object({
-  amount: z.number().positive("Amount must be greater than zero"),
-  description: z.string().max(100, "Description is too long").optional(),
+export const requestIdSchema = z.object({
+  requestId: z.uuid("requestId must be a valid id"),
 });
 
-export const withdrawSchema = z.object({
-  amount: z.number().positive("Amount must be greater than zero"),
-  description: z.string().max(100, "Description is too long").optional(),
+export const cancelSchema = z.object({
+  requestId: z.uuid("requestId must be a valid id"),
+  status: z.literal("REJECTED", {
+    error: "Only cancelling (status REJECTED) is allowed. Approval comes from the document check.",
+  }),
+  reasoning: z.string().max(300).optional(),
 });
-
-export const transferSchema = z.object({
-  amount: z.number().positive("Amount must be greater than zero"),
-  description: z.string().max(100, "Description is too long").optional(),
-});
-
-// ── Strict Savings Validation ─────────────────────────────────────
 
 export const thresholdSchema = z.object({
-  amount: z.number().nonnegative("Threshold must be positive or zero"),
+  amount: z.number().nonnegative("Threshold must be zero or more").max(1_000_000),
 });
 
-// ── Settings Validation ───────────────────────────────────────────
-
-export const settingsSchema = z.object({
-  biometricsEnabled: z.boolean().optional(),
-  notificationsEnabled: z.boolean().optional(),
-  strictModeEnabled: z.boolean().optional(),
-  theme: z.string().optional(),
-  withdrawalThreshold: z.number().nonnegative().optional(),
-  endDate: z.string().optional(),
+export const settingsSchema = z.strictObject({
+    biometricsEnabled: z.boolean().optional(),
+    notificationsEnabled: z.boolean().optional(),
+    strictModeEnabled: z.boolean().optional(),
+    theme: z.enum(["dark", "light", "system"]).optional(),
+    withdrawalThreshold: z.number().nonnegative().max(1_000_000).optional(),
+    endDate: z.iso.datetime({ offset: true }).optional(),
 });
 
+export const transactionQuerySchema = z.object({
+  walletType: z.enum(["MAIN", "SAVINGS", "STRICT"]).optional(),
+  type: z.string().max(30).optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});

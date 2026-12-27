@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { motion } from "framer-motion";
+import Link from "next/link";
 import {
   ArrowUpRight,
   ArrowDownLeft,
@@ -15,12 +15,92 @@ import {
   HeartPulse,
   XCircle,
   CheckCircle2,
+  ArrowLeftRight,
+  AlertTriangle,
+  Info,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatCurrency, formatDate } from "@/lib/format";
-import type { Transaction } from "@/types";
-import { staggerItem } from "@/lib/animations";
-import { Badge } from "./Typography";
+import type { Notification, Transaction, TransactionType, WalletType } from "@/types";
+
+const ACCOUNT_LABELS: Record<WalletType, string> = {
+  MAIN: "Wallet",
+  SAVINGS: "Savings",
+  STRICT: "Strict savings",
+};
+
+type ListEntry =
+  | { kind: "single"; txn: Transaction }
+  | { kind: "move"; out: Transaction; in: Transaction };
+
+/**
+ * A move between the user's own accounts is stored as two rows (money out of
+ * one, into the other). When both rows are in the list, show them as one line.
+ */
+export function combineMoves(transactions: Transaction[]): ListEntry[] {
+  const legs = new Map<string, Transaction[]>();
+  for (const t of transactions) {
+    if (t.transferId) legs.set(t.transferId, [...(legs.get(t.transferId) ?? []), t]);
+  }
+  const entries: ListEntry[] = [];
+  const done = new Set<string>();
+  for (const t of transactions) {
+    const pair = t.transferId ? legs.get(t.transferId) : undefined;
+    if (!pair || pair.length !== 2) {
+      entries.push({ kind: "single", txn: t });
+      continue;
+    }
+    if (done.has(t.transferId!)) continue;
+    done.add(t.transferId!);
+    const out = pair.find((p) => p.direction === "DEBIT");
+    const into = pair.find((p) => p.direction === "CREDIT");
+    if (out && into) entries.push({ kind: "move", out, in: into });
+    else pair.forEach((p) => entries.push({ kind: "single", txn: p }));
+  }
+  return entries;
+}
+
+/**
+ * Rows for one account's history. A move between two of the user's accounts
+ * keeps both of its rows when either side is this account, so the list can
+ * still show it as one line ("Wallet to strict savings") instead of a bare
+ * "Transfer out".
+ */
+export function forAccount(transactions: Transaction[], account: WalletType | "ALL"): Transaction[] {
+  if (account === "ALL") return transactions;
+  const moves = new Set(transactions.filter((t) => t.transferId && t.walletType === account).map((t) => t.transferId));
+  return transactions.filter((t) => t.walletType === account || (t.transferId && moves.has(t.transferId)));
+}
+
+function MoveItem({ out, into }: { out: Transaction; into: Transaction }) {
+  return (
+    <div className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl">
+      <div className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 bg-bg-overlay text-text-secondary">
+        <ArrowLeftRight size={16} strokeWidth={2} />
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="text-sm font-semibold text-text-primary truncate">
+          {ACCOUNT_LABELS[out.walletType]} to {ACCOUNT_LABELS[into.walletType].toLowerCase()}
+        </p>
+        <p className="text-xs text-text-tertiary truncate">{out.description ?? "Moved between your accounts"}</p>
+      </div>
+      <div className="text-right flex-shrink-0">
+        <p className="text-sm font-bold number-font text-text-primary">{formatCurrency(out.amount, { currency: out.currency })}</p>
+        <p className="text-2xs text-text-tertiary">{formatDate(out.createdAt, "relative")}</p>
+      </div>
+    </div>
+  );
+}
+
+const TYPE_LABELS: Record<TransactionType, string> = {
+  SEND: "Sent",
+  RECEIVE: "Received",
+  DEPOSIT: "Added money",
+  WITHDRAWAL: "Withdrawal",
+  TRANSFER_IN: "Transfer in",
+  TRANSFER_OUT: "Transfer out",
+  AUTO_TRANSFER: "Automatic transfer",
+};
 
 // ── Icon Map ──────────────────────────────────────────────────────
 
@@ -38,14 +118,20 @@ const iconMap: Record<string, React.ElementType> = {
   "default-receive": ArrowDownLeft,
 };
 
+function titleFor({ type, direction, status, walletType }: Transaction): string {
+  if (status === "FAILED" && type === "WITHDRAWAL") return "Withdrawal blocked";
+  // The wallet side of a strict or normal savings withdrawal.
+  if (type === "WITHDRAWAL" && direction === "CREDIT" && walletType === "MAIN") return "From savings";
+  return TYPE_LABELS[type] ?? type;
+}
+
 // ── Transaction Item ───────────────────────────────────────────────
 
 interface TransactionItemProps {
   transaction: Transaction;
-  onClick?: () => void;
 }
 
-export function TransactionItem({ transaction, onClick }: TransactionItemProps) {
+export function TransactionItem({ transaction }: TransactionItemProps) {
   const {
     type,
     direction,
@@ -85,16 +171,7 @@ export function TransactionItem({ transaction, onClick }: TransactionItemProps) 
     : "text-text-primary";
 
   return (
-    <motion.button
-      variants={staggerItem}
-      onClick={onClick}
-      className={cn(
-        "w-full flex items-center gap-3 px-4 py-3 rounded-2xl",
-        "hover:bg-bg-elevated active:bg-bg-overlay",
-        "transition-colors duration-150 text-left",
-        isFailed && "opacity-50"
-      )}
-    >
+    <div className={cn("w-full flex items-center gap-3 px-4 py-3 rounded-xl", isFailed && "opacity-50")}>
       {/* Icon */}
       <div className={cn("w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0", iconBgClass)}>
         <IconComp size={16} strokeWidth={2} />
@@ -104,7 +181,7 @@ export function TransactionItem({ transaction, onClick }: TransactionItemProps) 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5">
           <p className="text-sm font-semibold text-text-primary truncate">
-            {counterpartyName ?? type}
+            {counterpartyName ?? titleFor(transaction)}
           </p>
           {isApproved && (
             <CheckCircle2 size={12} className="text-success flex-shrink-0" />
@@ -125,7 +202,7 @@ export function TransactionItem({ transaction, onClick }: TransactionItemProps) 
         </p>
         <p className="text-2xs text-text-tertiary">{formatDate(createdAt, "relative")}</p>
       </div>
-    </motion.button>
+    </div>
   );
 }
 
@@ -148,7 +225,8 @@ export function TransactionList({
   isLoading = false,
   className,
 }: TransactionListProps) {
-  const items = limit ? transactions.slice(0, limit) : transactions;
+  const entries = combineMoves(transactions);
+  const items = limit ? entries.slice(0, limit) : entries;
 
   return (
     <div className={cn("flex flex-col", className)}>
@@ -156,12 +234,12 @@ export function TransactionList({
         <div className="flex items-center justify-between mb-2 px-1">
           <h2 className="text-base font-semibold text-text-primary">{title}</h2>
           {seeAllHref && (
-            <a
+            <Link
               href={seeAllHref}
               className="text-sm font-medium text-accent-primary hover:text-accent-primary-light transition-colors"
             >
               See all
-            </a>
+            </Link>
           )}
         </div>
       )}
@@ -183,66 +261,45 @@ export function TransactionList({
             No transactions yet
           </div>
         ) : (
-          items.map((txn) => (
-            <TransactionItem key={txn.id} transaction={txn} />
-          ))
+          items.map((entry) =>
+            entry.kind === "move" ? (
+              <MoveItem key={entry.out.transferId!} out={entry.out} into={entry.in} />
+            ) : (
+              <TransactionItem key={entry.txn.id} transaction={entry.txn} />
+            )
+          )
         )}
       </div>
 
-      {/* Classification Legend */}
-      {items.some((t) => t.classification) && (
-        <div className="flex items-center gap-2 px-4 pt-2">
-          <Badge variant="success">Essential</Badge>
-          <Badge variant="error">Blocked</Badge>
-          <span className="text-2xs text-text-tertiary">— AI verified</span>
-        </div>
-      )}
     </div>
   );
 }
 
 // ── Notification Card ──────────────────────────────────────────────
 
-import type { Notification } from "@/types";
-
-interface NotificationCardProps {
-  notification: Notification;
-  onDismiss?: (id: string) => void;
-}
-
-const notifTypeMap = {
-  SUCCESS: { icon: "✅", bg: "border-success/20 bg-success/5" },
-  WARNING: { icon: "⚠️", bg: "border-warning/20 bg-warning/5" },
-  INFO: { icon: "ℹ️", bg: "border-info/20 bg-info/5" },
-  ERROR: { icon: "❌", bg: "border-error/20 bg-error/5" },
+const notifIcon = {
+  SUCCESS: { icon: CheckCircle2, color: "text-success" },
+  WARNING: { icon: AlertTriangle, color: "text-warning" },
+  INFO: { icon: Info, color: "text-info" },
+  ERROR: { icon: XCircle, color: "text-error" },
 };
 
-export function NotificationCard({ notification, onDismiss }: NotificationCardProps) {
-  const { type, title, message, read, createdAt } = notification;
-  const config = notifTypeMap[type];
+/** One notification. `isNew` marks it as unread when the page was opened. */
+export function NotificationCard({ notification, isNew }: { notification: Notification; isNew: boolean }) {
+  const { type, title, message, createdAt } = notification;
+  const { icon: Icon, color } = notifIcon[type] ?? notifIcon.INFO;
 
   return (
-    <motion.div
-      variants={staggerItem}
-      className={cn(
-        "flex items-start gap-3 p-4 rounded-2xl border",
-        config.bg,
-        !read && "ring-1 ring-accent-primary/20"
-      )}
-    >
-      <span className="text-lg flex-shrink-0">{config.icon}</span>
+    <li className="flex items-start gap-3 p-4 rounded-xl border border-border-subtle bg-bg-surface">
+      <Icon size={18} className={cn("shrink-0 mt-0.5", color)} />
       <div className="flex-1 min-w-0">
         <div className="flex items-start justify-between gap-2">
-          <p className={cn("text-sm font-semibold", !read ? "text-text-primary" : "text-text-secondary")}>
-            {title}
-          </p>
-          {!read && (
-            <span className="w-2 h-2 rounded-full bg-accent-primary flex-shrink-0 mt-1" />
-          )}
+          <p className={cn("text-sm font-semibold", isNew ? "text-text-primary" : "text-text-secondary")}>{title}</p>
+          {isNew && <span className="text-2xs font-medium text-accent-primary-light shrink-0 mt-0.5">New</span>}
         </div>
         <p className="text-xs text-text-tertiary mt-0.5">{message}</p>
         <p className="text-2xs text-text-tertiary mt-1">{formatDate(createdAt, "relative")}</p>
       </div>
-    </motion.div>
+    </li>
   );
 }
