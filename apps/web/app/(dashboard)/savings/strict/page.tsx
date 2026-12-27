@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { Lock, Plus, ArrowUpRight, AlertCircle } from "lucide-react";
 import { AccountCard, StatBox } from "@/components/shared/Cards";
 import { BalanceDisplay, Badge, PageHeader } from "@/components/shared/Typography";
@@ -13,10 +14,11 @@ import { formatCurrency, formatDate } from "@/lib/format";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export default function StrictSavingsPage() {
-  const { wallet, strictSavings, transactions, depositToStrictSavings } = useStoreFields(
+  const { wallet, strictSavings, transactions, openWithdrawals, depositToStrictSavings } = useStoreFields(
     "wallet",
     "strictSavings",
     "transactions",
+    "openWithdrawals",
     "depositToStrictSavings"
   );
 
@@ -107,6 +109,20 @@ export default function StrictSavingsPage() {
           </div>
         </div>
       </AccountCard>
+
+      {!lockEnded && openWithdrawals.length > 0 && (
+        <Link
+          href="/savings/strict/withdraw"
+          className="rounded-xl border border-border-default bg-bg-surface px-4 py-3 flex items-center justify-between gap-3 text-sm hover:border-border-strong"
+        >
+          <span className="text-text-secondary">
+            {openWithdrawals.length === 1
+              ? `A ${formatCurrency(openWithdrawals[0].amount)} withdrawal is waiting for a bill.`
+              : `${openWithdrawals.length} withdrawals are waiting for a bill.`}
+          </span>
+          <span className="font-medium text-text-primary shrink-0">Continue</span>
+        </Link>
+      )}
 
       <section className="grid grid-cols-2 gap-3">
         <StatBox
