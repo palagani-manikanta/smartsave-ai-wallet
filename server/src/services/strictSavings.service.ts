@@ -32,6 +32,9 @@ type Decision = Pick<AiResult, "category" | "confidence" | "reason">;
 /** Error code sent when a bill already backs another withdrawal. The request stays open. */
 export const DOCUMENT_ALREADY_USED = "DOCUMENT_ALREADY_USED";
 
+/** Error code sent when open withdrawal requests plus a new one would be more than the strict balance. */
+export const OPEN_WITHDRAWALS_EXCEED_BALANCE = "OPEN_WITHDRAWALS_EXCEED_BALANCE";
+
 /** Category stored on withdrawals made after the lock end date. */
 const LOCK_ENDED = "Lock ended";
 
@@ -67,18 +70,41 @@ export class StrictSavingsService {
       return StrictSavingsService.withdrawUnlocked(userId, amount, now);
     }
 
-    const [, request] = await prisma.$transaction([
+    const request = await prisma.$transaction(async (tx) => {
+      // Lock this user's strict savings row, so two withdrawals started at the
+      // same time cannot both pass the check below.
+      const [row] = await tx.$queryRaw<{ balance: Prisma.Decimal }[]>`
+        SELECT balance FROM "StrictSavings" WHERE "userId" = ${userId} FOR UPDATE`;
+      if (!row) throw new NotFoundError("Strict savings account not found");
+
       // Tidy up this user's requests that timed out.
-      prisma.verificationRequest.updateMany({
+      await tx.verificationRequest.updateMany({
         where: { userId, status: "PENDING_VERIFICATION", expiresAt: { lte: now } },
         data: { status: "EXPIRED" },
-      }),
+      });
+
+      // Open requests already claim part of the balance. Only one of them can
+      // be paid if they add up to more, so refuse now instead of at upload time.
+      const open = await tx.verificationRequest.aggregate({
+        where: StrictSavingsService.openWhere(userId, now),
+        _sum: { amount: true },
+      });
+      const reserved = Number(open._sum.amount ?? 0);
+      const balance = Number(row.balance);
+      if (cents(reserved) + cents(amount) > cents(balance)) {
+        throw new ConflictError(
+          `You already have open withdrawals for ${fmt(reserved)} and strict savings holds ${fmt(balance)}, ` +
+            `so ${fmt(amount)} more cannot be started. Upload a bill for the open withdrawal or cancel it first.`,
+          OPEN_WITHDRAWALS_EXCEED_BALANCE
+        );
+      }
+
       // No notification here: the app goes straight to the upload page, and
       // the result (approved or blocked) makes its own notification.
-      prisma.verificationRequest.create({
+      return tx.verificationRequest.create({
         data: { userId, amount, status: "PENDING_VERIFICATION", expiresAt: new Date(now.getTime() + REQUEST_TTL_MS) },
-      }),
-    ]);
+      });
+    });
 
     return {
       status: "PENDING_VERIFICATION" as const,
@@ -175,6 +201,26 @@ export class StrictSavingsService {
     return prisma.verificationRequest.findUniqueOrThrow({ where: { id: requestId } });
   }
 
+  /**
+   * Requests still waiting for a bill, newest first, so the app can offer to
+   * finish or cancel them (for example after a page reload).
+   */
+  public static async openRequests(userId: string) {
+    const rows = await prisma.verificationRequest.findMany({
+      where: {
+        userId,
+        status: "PENDING_VERIFICATION",
+        expiresAt: { gt: new Date() },
+        // Lock-ended payouts that failed are retried by starting the withdrawal again, not with a bill.
+        OR: [{ category: null }, { category: { not: LOCK_ENDED } }],
+      },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, amount: true, status: true, expiresAt: true, createdAt: true },
+      take: 20,
+    });
+    return rows.map((r) => ({ ...r, amount: Number(r.amount) }));
+  }
+
   public static async updateThreshold(userId: string, amount: number) {
     await StrictSavingsService.getStrictAccount(userId);
     return prisma.strictSavings.update({ where: { userId }, data: { withdrawalThreshold: amount } });
@@ -207,6 +253,14 @@ export class StrictSavingsService {
   }
 
   // ── internals ──────────────────────────────────────────────────
+
+  /** Requests that may still be paid out: waiting for a bill, or being checked. */
+  private static openWhere(userId: string, now: Date): Prisma.VerificationRequestWhereInput {
+    return {
+      userId,
+      OR: [{ status: "PENDING_VERIFICATION", expiresAt: { gt: now } }, { status: "VERIFYING" }],
+    };
+  }
 
   /**
    * If the payout for this request exists and the request is not marked

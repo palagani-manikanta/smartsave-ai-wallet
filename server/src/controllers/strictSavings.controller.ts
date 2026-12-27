@@ -8,8 +8,11 @@ export class StrictSavingsController {
   public static async getStrict(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       await StrictSavingsService.settlePaidRequests(req.userId!);
-      const account = await StrictSavingsService.getStrictAccount(req.userId!);
-      res.status(200).json({ status: "success", data: { account } });
+      const [account, openWithdrawals] = await Promise.all([
+        StrictSavingsService.getStrictAccount(req.userId!),
+        StrictSavingsService.openRequests(req.userId!),
+      ]);
+      res.status(200).json({ status: "success", data: { account, openWithdrawals } });
     } catch (error) {
       next(error);
     }
