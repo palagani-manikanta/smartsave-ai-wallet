@@ -101,6 +101,24 @@ await step("07b-png-receipt-approved", async () => {
   await page.getByText("Withdrawal approved").waitFor({ timeout: 30000 });
 });
 
+await step("07c-open-withdrawal-after-reload", async () => {
+  await startWithdrawal(30);
+  // The open request comes back from the server after a reload.
+  await page.reload();
+  await page.getByText("$30.00", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Check document" }).waitFor();
+  await page.goto(WEB + "/savings/strict");
+  await page.getByText("A $30.00 withdrawal is waiting for a bill.").waitFor();
+  await page.getByRole("link", { name: /waiting for a bill/ }).click();
+  await page.waitForURL(/\/savings\/strict\/withdraw/);
+  // $140 left and $30 already open: the whole balance cannot be asked for on top.
+  await page.locator("input").first().fill("140");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("alert").getByText(/Open withdrawals already need \$30\.00/).waitFor();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByText("Waiting for a bill").waitFor({ state: "detached" });
+});
+
 await step("08-strict-balance", async () => {
   await page.goto(WEB + "/savings/strict");
   await page.getByText("$140.00").first().waitFor();
