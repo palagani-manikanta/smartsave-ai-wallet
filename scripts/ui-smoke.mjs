@@ -117,6 +117,12 @@ await step("07c-open-withdrawal-after-reload", async () => {
   await page.getByRole("alert").getByText(/Open withdrawals already need \$30\.00/).waitFor();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByText("Waiting for a bill").waitFor({ state: "detached" });
+  // Cancel from the upload page goes back to Strict savings with nothing left open.
+  await startWithdrawal(15);
+  await page.getByRole("button", { name: "Cancel withdrawal" }).click();
+  await page.waitForURL(/\/savings\/strict$/);
+  await page.getByText("Locked balance").waitFor();
+  if (await page.getByText(/waiting for a bill/).count()) throw new Error("cancelled request still shown");
 });
 
 await step("08-strict-balance", async () => {
