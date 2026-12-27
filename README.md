@@ -62,7 +62,8 @@ Checked end to end with `scripts/smoke-test.sh` (API) and `scripts/ui-smoke.mjs`
 - Wallet, normal savings and strict savings balances
 - Add money to the wallet, move money into and out of normal savings, lock money in strict savings
 - Strict withdrawal while the lock runs: start a request, upload a bill, OCR + classification,
-  approve or block
+  approve or block. A request waiting for a bill is kept after a page reload and can be
+  finished or cancelled from the withdraw page
 - Strict withdrawal after the lock end date: paid out at once, no bill needed
 - History of all transactions, including blocked withdrawals. A move between two of your
   own accounts shows as one line
@@ -82,6 +83,8 @@ Money safety:
 - If the OCR, AI or wallet service is down, the API returns an error and no money moves
 - A bill with no total, or a total smaller than the withdrawal, is refused
 - The same file cannot back two withdrawals (a unique index on the file's SHA-256)
+- Open strict withdrawal requests together can never ask for more than the strict balance
+  (checked under a row lock, so parallel requests cannot slip past)
 - The lock end date can only be moved later, never earlier
 
 ## How it is built

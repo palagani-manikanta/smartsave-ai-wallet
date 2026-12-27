@@ -87,7 +87,7 @@
     },
     "/api/v1/users/profile": {
       "get": {
-        "summary": "Profile with wallet, savings, strict savings and settings",
+        "summary": "Profile with wallet, savings, strict savings and settings, plus openWithdrawals (strict withdrawals waiting for a bill, newest first)",
         "tags": [
           "Users"
         ],
@@ -371,7 +371,7 @@
     },
     "/api/v1/strict-savings": {
       "get": {
-        "summary": "Strict savings account",
+        "summary": "Strict savings account, plus openWithdrawals (strict withdrawals waiting for a bill, newest first)",
         "tags": [
           "Strict savings"
         ],
@@ -448,7 +448,7 @@
             "description": "Not signed in"
           },
           "409": {
-            "description": "Not enough money in strict savings"
+            "description": "Not enough money in strict savings, or open withdrawals plus this amount would be more than the strict balance (code OPEN_WITHDRAWALS_EXCEED_BALANCE)"
           }
         },
         "requestBody": {
