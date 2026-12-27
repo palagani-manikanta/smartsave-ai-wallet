@@ -1,40 +1,20 @@
-"use client";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { auth } from "@clerk/nextjs/server";
+import { DashboardShell } from "@/components/layout/DashboardShell";
+import { IS_DEMO, DEMO_COOKIE } from "@/lib/demo";
 
-import React from "react";
-import { TopBar } from "@/components/layout/TopBar";
-import { BottomNavigation } from "@/components/layout/BottomNavigation";
-import { useSmartSaveStore } from "@/store/use-smartsave-store";
-
-export default function DashboardLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  const { wallet, normalSavings, strictSavings, user, notifications } = useSmartSaveStore();
-
-  const totalBalance = wallet.balance + normalSavings.balance + strictSavings.balance;
-  const unreadCount = notifications.filter((n) => !n.read).length;
-
-  return (
-    <>
-      {/* Fixed Top Bar */}
-      <TopBar
-        totalBalance={totalBalance}
-        notificationCount={unreadCount}
-        userName={user.firstName}
-        avatarUrl={user.avatarUrl}
-      />
-
-      {/* Page Content — padded for top/bottom bars */}
-      <div
-        className="pt-top-bar pb-nav-bottom min-h-dvh"
-        style={{ paddingBottom: "calc(72px + env(safe-area-inset-bottom))" }}
-      >
-        {children}
-      </div>
-
-      {/* Fixed Bottom Navigation */}
-      <BottomNavigation />
-    </>
-  );
+/**
+ * Every page in the app is behind this check. It runs on the server for each request.
+ * The data itself is protected by the API, which checks the token on every call.
+ */
+export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
+  if (IS_DEMO) {
+    // Demo mode: "Continue as demo user" on /sign-in sets this cookie.
+    if ((await cookies()).get(DEMO_COOKIE)?.value !== "1") redirect("/sign-in");
+  } else {
+    const { userId } = await auth();
+    if (!userId) redirect("/sign-in");
+  }
+  return <DashboardShell>{children}</DashboardShell>;
 }

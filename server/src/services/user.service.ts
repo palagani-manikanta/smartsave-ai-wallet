@@ -1,126 +1,102 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/prisma/client";
-import { NotFoundError } from "@/utils/errors";
+import { ConflictError, NotFoundError, ValidationError } from "@/utils/errors";
+import { DEMO_USER_ID } from "@/config/env";
+
+/** Starting balances for the shared demo user. Real users start at zero. */
+export const DEMO_START = { wallet: 1000, normalSavings: 0, strictSavings: 0 };
+
+const profileInclude = {
+  wallet: true,
+  normalSavings: true,
+  strictSavings: true,
+  settings: true,
+} satisfies Prisma.UserInclude;
+
+export interface ProfileInput {
+  firstName: string;
+  lastName: string;
+  email: string;
+  avatarUrl?: string | null;
+}
 
 export class UserService {
-  // Sync Clerk profile and initialize wallet products
-  public static async syncUser(
-    id: string,
-    data: {
-      firstName: string;
-      lastName: string;
-      email: string;
-      avatarUrl?: string | null;
-    }
-  ) {
-    // Resolve email collision in development to allow seamless switching between login modes
-    if (data.email) {
-      const existingEmailUser = await prisma.user.findUnique({ where: { email: data.email } });
-      if (existingEmailUser && existingEmailUser.id !== id) {
-        if (process.env.NODE_ENV !== "production") {
-          await prisma.user.delete({ where: { id: existingEmailUser.id } });
-        } else {
-          throw new Error("Email already registered with another account");
-        }
+  /**
+   * Create or update the user and make sure all their accounts exist.
+   * Runs in one database transaction, so a user never ends up half set up.
+   */
+  public static async syncUser(id: string, data: ProfileInput) {
+    const isDemo = id === DEMO_USER_ID;
+    const profile = isDemo
+      ? { firstName: "Demo", lastName: "User", email: "demo@smartsave.local", avatarUrl: null }
+      : data;
+
+    try {
+      return await prisma.$transaction(async (tx) => {
+        await tx.user.upsert({
+          where: { id },
+          update: profile,
+          create: { id, ...profile },
+        });
+
+        const endDate = new Date();
+        endDate.setDate(endDate.getDate() + 30);
+
+        // upsert with an empty update = "create if missing", without a read first.
+        await tx.wallet.upsert({
+          where: { userId: id },
+          update: {},
+          create: {
+            userId: id,
+            balance: isDemo ? DEMO_START.wallet : 0,
+            cardNumber: `**** **** **** ${Math.floor(1000 + Math.random() * 9000)}`,
+          },
+        });
+        await tx.normalSavings.upsert({
+          where: { userId: id },
+          update: {},
+          create: { userId: id, balance: isDemo ? DEMO_START.normalSavings : 0 },
+        });
+        await tx.strictSavings.upsert({
+          where: { userId: id },
+          update: {},
+          create: { userId: id, balance: isDemo ? DEMO_START.strictSavings : 0, endDate },
+        });
+        await tx.settings.upsert({ where: { userId: id }, update: {}, create: { userId: id } });
+
+        return tx.user.findUniqueOrThrow({ where: { id }, include: profileInclude });
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        throw new ConflictError("This email is already linked to another account");
       }
+      throw err;
     }
+  }
 
-    // Upsert user profile
-    await prisma.user.upsert({
-      where: { id },
-      update: {
-        firstName: data.firstName,
-        lastName: data.lastName,
-        email: data.email,
-        avatarUrl: data.avatarUrl,
-      },
-      create: {
-        id,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        email: data.email,
-        avatarUrl: data.avatarUrl,
-      },
-    });
-
-    // Check and initialize Main Wallet
-    const wallet = await prisma.wallet.findUnique({ where: { userId: id } });
-    if (!wallet) {
-      // Create random card number mimic
-      const cardSuffix = Math.floor(1000 + Math.random() * 9000).toString();
-      await prisma.wallet.create({
-        data: {
-          userId: id,
-          balance: 1000.00, // Pre-fund with $1000 for ease of testing!
-          cardNumber: `**** **** **** ${cardSuffix}`,
-        },
-      });
-    }
-
-    // Check and initialize Normal Savings
-    const normalSavings = await prisma.normalSavings.findUnique({ where: { userId: id } });
-    if (!normalSavings) {
-      await prisma.normalSavings.create({
-        data: {
-          userId: id,
-          balance: 0.00,
-          monthlyGrowth: 2.4,
-        },
-      });
-    }
-
-    // Check and initialize Strict Savings
-    const strictSavings = await prisma.strictSavings.findUnique({ where: { userId: id } });
-    if (!strictSavings) {
-      const defaultEndDate = new Date();
-      defaultEndDate.setDate(defaultEndDate.getDate() + 30);
-      await prisma.strictSavings.create({
-        data: {
-          userId: id,
-          balance: 0.00,
-          withdrawalThreshold: 500.00,
-          totalSaved: 0.00,
-          endDate: defaultEndDate,
-        },
-      });
-    }
-
-    // Check and initialize Settings
-    const settings = await prisma.settings.findUnique({ where: { userId: id } });
-    if (!settings) {
-      await prisma.settings.create({
-        data: {
-          userId: id,
-          theme: "dark",
-        },
-      });
-    }
-
-    return prisma.user.findUnique({
-      where: { id },
-      include: {
-        wallet: true,
-        normalSavings: true,
-        strictSavings: true,
-        settings: true,
-      },
-    });
+  /** Demo mode only: reset the shared demo user to its starting balances and an empty history. */
+  public static async resetDemoUser() {
+    const id = DEMO_USER_ID;
+    const endDate = new Date();
+    endDate.setDate(endDate.getDate() + 30);
+    await UserService.syncUser(id, { firstName: "Demo", lastName: "User", email: "demo@smartsave.local" });
+    await prisma.$transaction([
+      prisma.verificationRequest.deleteMany({ where: { userId: id } }),
+      prisma.transaction.deleteMany({ where: { userId: id } }),
+      prisma.notification.deleteMany({ where: { userId: id } }),
+      prisma.wallet.update({ where: { userId: id }, data: { balance: DEMO_START.wallet } }),
+      prisma.normalSavings.update({ where: { userId: id }, data: { balance: DEMO_START.normalSavings } }),
+      prisma.strictSavings.update({
+        where: { userId: id },
+        data: { balance: DEMO_START.strictSavings, totalSaved: 0, startDate: new Date(), endDate },
+      }),
+    ]);
+    return UserService.getUserProfile(id);
   }
 
   public static async getUserProfile(id: string) {
-    const user = await prisma.user.findUnique({
-      where: { id },
-      include: {
-        wallet: true,
-        normalSavings: true,
-        strictSavings: true,
-        settings: true,
-      },
-    });
-
-    if (!user) {
-      throw new NotFoundError("User profile not found");
-    }
-
+    const user = await prisma.user.findUnique({ where: { id }, include: profileInclude });
+    if (!user) throw new NotFoundError("User profile not found");
     return user;
   }
 
@@ -130,62 +106,43 @@ export class UserService {
       biometricsEnabled?: boolean;
       notificationsEnabled?: boolean;
       strictModeEnabled?: boolean;
-      theme?: string;
+      theme?: "dark" | "light" | "system";
       withdrawalThreshold?: number;
       endDate?: string;
     }
   ) {
-    const settingsUpdate: any = {};
-    if (data.biometricsEnabled !== undefined) settingsUpdate.biometricsEnabled = data.biometricsEnabled;
-    if (data.notificationsEnabled !== undefined) settingsUpdate.notificationsEnabled = data.notificationsEnabled;
-    if (data.strictModeEnabled !== undefined) settingsUpdate.strictModeEnabled = data.strictModeEnabled;
-    if (data.theme !== undefined) settingsUpdate.theme = data.theme;
+    const { withdrawalThreshold, endDate, ...prefs } = data;
 
-    const settings = await prisma.settings.upsert({
-      where: { userId },
-      update: settingsUpdate,
-      create: {
-        userId,
-        biometricsEnabled: data.biometricsEnabled ?? true,
-        notificationsEnabled: data.notificationsEnabled ?? true,
-        strictModeEnabled: data.strictModeEnabled ?? true,
-        theme: data.theme ?? "dark",
-      },
-    });
+    return prisma.$transaction(async (tx) => {
+      const settings = await tx.settings.upsert({
+        where: { userId },
+        update: prefs,
+        create: { userId, ...prefs },
+      });
 
-    if (data.withdrawalThreshold !== undefined || data.endDate !== undefined) {
-      const strictSavings = await prisma.strictSavings.findUnique({ where: { userId } });
-      if (strictSavings) {
-        const updateData: any = {};
-        if (data.withdrawalThreshold !== undefined) {
-          updateData.withdrawalThreshold = data.withdrawalThreshold;
-        }
-        if (data.endDate !== undefined) {
-          const now = new Date();
-          const currentEndDate = new Date(strictSavings.endDate);
-          if (now < currentEndDate) {
-            updateData.endDate = new Date(data.endDate);
+      if (withdrawalThreshold !== undefined || endDate !== undefined) {
+        const strict = await tx.strictSavings.findUnique({ where: { userId } });
+        if (strict) {
+          const update: Prisma.StrictSavingsUpdateInput = {};
+          if (withdrawalThreshold !== undefined) update.withdrawalThreshold = withdrawalThreshold;
+          // The lock can only be made longer. Moving the end date earlier
+          // (or changing it after the lock ended) would unlock the money
+          // without a document.
+          if (endDate !== undefined) {
+            const next = new Date(endDate);
+            if (new Date() >= strict.endDate) throw new ValidationError("The lock has already ended, so its end date cannot be changed.");
+            if (next <= strict.endDate) throw new ValidationError("The lock end date can only be moved later, not earlier.");
+            update.endDate = next;
+          }
+          if (Object.keys(update).length > 0) {
+            await tx.strictSavings.update({ where: { userId }, data: update });
           }
         }
-        if (Object.keys(updateData).length > 0) {
-          await prisma.strictSavings.update({
-            where: { userId },
-            data: updateData,
-          });
-        }
       }
-    }
-
-    // Generate notification for settings change (Requirement 10)
-    await prisma.notification.create({
-      data: {
-        userId,
-        type: "INFO",
-        title: "Settings Updated",
-        message: "Your preference settings have been successfully updated.",
-      },
+      await tx.notification.create({
+        data: { userId, type: "INFO", title: "Settings updated", message: "Your settings were saved." },
+      });
+      return settings;
     });
-
-    return settings;
   }
 }

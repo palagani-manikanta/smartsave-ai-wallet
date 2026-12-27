@@ -1,12 +1,13 @@
 "use client";
 
 import React from "react";
-import { motion } from "framer-motion";
 import Link from "next/link";
-import { Bell, Sun, Moon, Sparkles } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { Bell, Sun, Moon, ShieldCheck } from "lucide-react";
 import { useTheme } from "@/components/providers/ThemeProvider";
 import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/lib/format";
+import { navItems } from "@/components/layout/nav-items";
 
 interface TopBarProps {
   totalBalance?: number;
@@ -15,67 +16,76 @@ interface TopBarProps {
   avatarUrl?: string;
 }
 
-export function TopBar({
-  totalBalance = 45665.50,
-  notificationCount = 2,
-  userName = "Alex",
-  avatarUrl,
-}: TopBarProps) {
+export function TopBar({ totalBalance = 0, notificationCount = 0, userName, avatarUrl }: TopBarProps) {
   const { resolvedTheme, toggleTheme } = useTheme();
+  const pathname = usePathname();
+  // Home already shows the total in large type; the chip would repeat it.
+  const showTotal = pathname !== "/";
+
+  const totalChip = (className: string) => (
+    <div
+      className={cn(
+        "flex-col items-center px-3 py-1 rounded-full bg-bg-elevated border border-border-subtle",
+        !showTotal && "invisible",
+        className
+      )}
+      aria-hidden={!showTotal}
+    >
+      <p className="text-2xs text-text-tertiary leading-none">Total</p>
+      <p className="text-sm font-bold text-text-primary number-font">
+        {/* Exact amount; "$1.0K" for $1,025 hid real money. Short form only for big totals. */}
+        {formatCurrency(totalBalance, { compact: totalBalance >= 100_000 })}
+      </p>
+    </div>
+  );
 
   return (
     <header
       className={cn(
-        "fixed top-0 left-1/2 -translate-x-1/2 w-full max-w-app z-nav",
+        "fixed top-0 left-1/2 -translate-x-1/2 w-full max-w-app lg:max-w-none z-nav",
         "h-top-bar",
-        "bg-bg-base/80 backdrop-blur-xl",
+        "bg-bg-base",
         "border-b border-border-subtle"
       )}
       style={{ paddingTop: "env(safe-area-inset-top)" }}
     >
-      <div className="flex items-center justify-between h-full px-4">
-        {/* Logo + Greeting */}
-        <div className="flex items-center gap-2">
-          <motion.div
-            className="flex items-center gap-1.5"
-            initial={{ opacity: 0, x: -12 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.3, ease: "easeOut" }}
-          >
-            <div className="w-7 h-7 rounded-lg bg-accent-primary flex items-center justify-center">
-              <Sparkles size={14} className="text-white" strokeWidth={2.5} />
-            </div>
-            <div>
-              <p className="text-xs text-text-tertiary leading-none">Good day,</p>
-              <p className="text-sm font-semibold text-text-primary leading-tight">{userName} 👋</p>
-            </div>
-          </motion.div>
-        </div>
+      <div className="flex items-center justify-between h-full px-4 lg:max-w-5xl lg:mx-auto lg:px-6">
+        {/* Logo: same mark as the sign-in page. The user's initial is in the avatar on the right. */}
+        <Link href="/" className="flex items-center gap-1.5" aria-label="SmartSave home">
+          <div className="w-7 h-7 rounded-lg bg-accent-primary flex items-center justify-center">
+            <ShieldCheck size={15} className="text-white" strokeWidth={2.2} />
+          </div>
+          <p className="text-sm font-semibold text-text-primary leading-tight">SmartSave</p>
+        </Link>
 
-        {/* Portfolio Balance Chip */}
-        <motion.div
-          className={cn(
-            "flex flex-col items-center",
-            "px-3 py-1 rounded-full",
-            "bg-bg-elevated border border-border-subtle"
-          )}
-          initial={{ opacity: 0, y: -8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, delay: 0.1 }}
-        >
-          <p className="text-2xs text-text-tertiary leading-none">Total Portfolio</p>
-          <p className="text-sm font-bold text-text-primary number-font">
-            {formatCurrency(totalBalance, { compact: true })}
-          </p>
-        </motion.div>
+        {/* Total across all accounts (hidden on Home, which shows it already) */}
+        {totalChip("flex lg:hidden")}
+
+        {/* Wide screens: the main sections as links here instead of the bottom bar */}
+        <nav className="hidden lg:flex items-center gap-1" aria-label="Main">
+          {navItems.map((item) => {
+            const isActive = item.match.test(pathname);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={isActive ? "page" : undefined}
+                className={cn(
+                  "px-3 py-1.5 rounded-md text-sm font-medium transition-colors",
+                  isActive
+                    ? "text-text-primary bg-bg-elevated"
+                    : "text-text-secondary hover:text-text-primary hover:bg-bg-elevated"
+                )}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
 
         {/* Actions */}
-        <motion.div
-          className="flex items-center gap-1"
-          initial={{ opacity: 0, x: 12 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.3, delay: 0.05 }}
-        >
+        <div className="flex items-center gap-1">
+          {totalChip("hidden lg:flex mr-2")}
           {/* Theme Toggle */}
           <button
             onClick={toggleTheme}
@@ -87,18 +97,7 @@ export function TopBar({
             )}
             aria-label="Toggle theme"
           >
-            <motion.div
-              key={resolvedTheme}
-              initial={{ rotate: -30, opacity: 0 }}
-              animate={{ rotate: 0, opacity: 1 }}
-              transition={{ duration: 0.2 }}
-            >
-              {resolvedTheme === "dark" ? (
-                <Sun size={18} strokeWidth={1.8} />
-              ) : (
-                <Moon size={18} strokeWidth={1.8} />
-              )}
-            </motion.div>
+            {resolvedTheme === "dark" ? <Sun size={18} strokeWidth={1.8} /> : <Moon size={18} strokeWidth={1.8} />}
           </button>
 
           {/* Notifications */}
@@ -114,14 +113,9 @@ export function TopBar({
           >
             <Bell size={18} strokeWidth={1.8} />
             {notificationCount > 0 && (
-              <motion.span
-                className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-error text-white text-2xs font-bold flex items-center justify-center"
-                initial={{ scale: 0 }}
-                animate={{ scale: 1 }}
-                transition={{ type: "spring", stiffness: 500, damping: 20 }}
-              >
+              <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-error text-white text-2xs font-bold flex items-center justify-center">
                 {notificationCount > 9 ? "9+" : notificationCount}
-              </motion.span>
+              </span>
             )}
           </Link>
 
@@ -130,15 +124,15 @@ export function TopBar({
             <div className="w-8 h-8 rounded-full overflow-hidden border-2 border-accent-primary/40 ml-0.5 cursor-pointer">
               {avatarUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={avatarUrl} alt={userName} className="w-full h-full object-cover" />
+                <img src={avatarUrl} alt={userName ?? ""} className="w-full h-full object-cover" />
               ) : (
                 <div className="w-full h-full bg-accent-primary flex items-center justify-center text-white text-xs font-bold">
-                  {userName.charAt(0).toUpperCase()}
+                  {(userName || "S").charAt(0).toUpperCase()}
                 </div>
               )}
             </div>
           </Link>
-        </motion.div>
+        </div>
       </div>
     </header>
   );

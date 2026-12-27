@@ -1,6 +1,10 @@
 # SmartSave AI Wallet — Master Blueprint Index
 
-> **Version:** 1.0.0 | **Date:** July 2026 | **Status:** Production Blueprint
+> **Version:** 1.0.0 | **Date:** July 2026 | **Status:** Original hackathon plan
+>
+> These documents describe what the team planned in July 2026. The code differs in places
+> (for example: no Turborepo, demo mode instead of mock users, the server decides strict
+> withdrawals). For what is built and how to run it, read [README.md](./README.md).
 
 ## Blueprint Documents
 
