@@ -22,6 +22,20 @@ export const env = {
   /** Demo mode: every request with the token "demo" acts as one shared demo user. */
   demoMode: process.env.DEMO_MODE === "true",
   clerkSecretKey: process.env.CLERK_SECRET_KEY ?? "",
+  /**
+   * Optional. The Clerk instance's PEM public key ("JWKS Public Key" in the Clerk dashboard,
+   * API keys page). When set, sign-in tokens are checked locally, with no call to Clerk.
+   * Literal "\n" in the value is turned into a newline so it fits on one line in .env.
+   */
+  clerkJwtKey: (process.env.CLERK_JWT_KEY ?? "").replace(/\\n/g, "\n").trim(),
+  /**
+   * Optional, comma separated. The web app origins allowed to use the API
+   * (for example https://smartsave.example.com). Clerk puts the origin in each token ("azp").
+   */
+  clerkAuthorizedParties: (process.env.CLERK_AUTHORIZED_PARTIES ?? "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean),
 
   ocrUrl: trimSlash(process.env.OCR_SERVICE_URL ?? "http://localhost:5001"),
   aiUrl: trimSlash(process.env.AI_SERVICE_URL ?? "http://localhost:5002"),
