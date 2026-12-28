@@ -22,10 +22,13 @@ export class UserController {
       const userId = req.userId!;
       // Finish any strict withdrawal that was paid out but not marked as approved.
       await StrictSavingsService.settlePaidRequests(userId);
-      const profile = await UserService.getUserProfile(userId);
+      const [profile, openWithdrawals] = await Promise.all([
+        UserService.getUserProfile(userId),
+        StrictSavingsService.openRequests(userId),
+      ]);
       res.status(200).json({
         status: "success",
-        data: { profile },
+        data: { profile, openWithdrawals },
       });
     } catch (error) {
       next(error);

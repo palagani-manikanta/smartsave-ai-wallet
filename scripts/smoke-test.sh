@@ -80,6 +80,16 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/api/v1/strict-saving
 eq "$(balance strictSavings)" "$s1 - 120" "strict after reused bill"
 ok "a bill that already paid for a withdrawal is refused"
 
+# That request stays open, so it still claims $20: asking for the whole balance on top is refused.
+left=$(balance strictSavings)
+res=$(curl -sS -X POST "$API/api/v1/strict-savings/withdraw" -H "$AUTH" -H "Content-Type: application/json" -d "{\"amount\":$left}")
+[ "$(jq -r .code <<<"$res")" = "OPEN_WITHDRAWALS_EXCEED_BALANCE" ] || fail "open requests over the balance were not refused: $res"
+[ "$(call GET /users/profile | jq -r '.data.openWithdrawals[0].id')" = "$rid" ] || fail "open request not listed in profile"
+st=$(call POST /strict-savings/decide "{\"requestId\":\"$rid\",\"status\":\"REJECTED\"}" | jq -r .data.request.status)
+[ "$st" = "CANCELLED" ] || fail "cancel of the open request gave $st"
+[ "$(call GET /users/profile | jq '.data.openWithdrawals | length')" = 0 ] || fail "cancelled request still listed"
+ok "open requests cannot claim more than the strict balance; cancel frees it"
+
 # A bill whose total is smaller than the amount is rejected (electricity bill is 145.20)
 res=$(curl -sS -X POST "$API/api/v1/strict-savings/upload" -H "$AUTH" -F "requestId=$(call POST /strict-savings/withdraw '{"amount":160}' | jq -r .data.requestId)" -F "document=@$DEMO_DIR/electricity_bill.png.txt;type=text/plain")
 [ "$(jq -r .data.decision <<<"$res")" = "REJECTED" ] || fail "small bill not rejected: $res"

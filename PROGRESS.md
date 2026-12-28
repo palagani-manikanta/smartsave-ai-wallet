@@ -517,6 +517,53 @@ first, since it never had one.
 4. Try OCR on real phone photos of bills.
 5. Test `start-dev.ps1` on Windows.
 
+## Night 11 (2026-12-28)
+
+Branch `claude/smartsave-2026-12-28-open-withdrawals`, made from `claude/smartsave-2026-12-27-checks`
+(commit f4716d7, CI green), because pull request #4 is not merged yet. #3 was merged into `master`.
+
+### Done
+
+- **Open strict requests could ask for more than the balance** (next step 3 from night 10). Starting
+  a strict withdrawal now locks the user's `StrictSavings` row, adds up requests waiting for a bill or
+  being checked, and answers 409 `OPEN_WITHDRAWALS_EXCEED_BALANCE` if the new amount does not fit.
+  Before, the extra requests were only refused at upload time, after OCR and the AI check had run.
+- **An open request was lost on page reload.** The upload page kept it only in memory, so after a
+  reload it said "No withdrawal in progress" and the request could not be finished or cancelled for
+  30 minutes. The profile and `GET /strict-savings` now return `openWithdrawals`; the store restores
+  the current request from it. The withdraw page lists requests waiting for a bill (Upload bill,
+  Cancel) and the Strict savings page shows a short notice that links there.
+- Cancel on the upload page uses the router instead of a full page reload, and shows an error if
+  the cancel fails.
+- README and Swagger describe the new rule and field.
+
+### Tested tonight
+
+- API tests 66 passed (5 new). Three of them fail on the old code (checked). The parallel test also
+  fails if the row lock is removed (checked 3 times), so the lock is needed, not just the sum.
+- Python: OCR 19, AI 23, wallet 16 passed. Typecheck, API build and `next build` (demo mode) pass.
+  `npm audit`: 0 vulnerabilities.
+- All 5 services on this machine with PostgreSQL 16 (`start-dev.sh`): `scripts/smoke-test.sh` 18/18
+  (new check: the open $20 request blocks asking for the whole balance on top, is listed, and is
+  cancelled). The first run, before updating the script, failed exactly where a request was left open,
+  which is the new rule working. `scripts/ui-smoke.mjs` 16 steps passed (new step 07c: reload the
+  upload page, find the request again, see the over-balance message, cancel from both pages).
+- Looked at screenshots of the withdraw page and the Strict savings page with an open request.
+
+### Still broken or not done
+
+- Real Clerk sign-in not tested with real keys. Gemini not called for real.
+- OCR straightening tested only on generated photos, not real phone photos.
+- `start-dev.ps1` not run on Windows.
+- Docker images not built on this machine (sandbox mirror problem); CI runs Compose end to end.
+
+### Next steps (in order)
+
+1. Check CI on tonight's push.
+2. Real Clerk sign-in with test keys.
+3. Try OCR on real phone photos of bills.
+4. Test `start-dev.ps1` on Windows.
+
 ## Env variables to set for real keys
 
 In `.env` at the repo root (see `.env.example`):

@@ -98,12 +98,12 @@ export function formatDate(date: Date | string, format: "short" | "medium" | "lo
   }).format(d);
 }
 
-export function formatTime(date: Date): string {
+export function formatTime(date: Date | string): string {
   return new Intl.DateTimeFormat(DEFAULT_LOCALE, {
     hour: "numeric",
     minute: "2-digit",
     hour12: true,
-  }).format(date);
+  }).format(typeof date === "string" ? new Date(date) : date);
 }
 
 export function formatRelativeDate(date: Date): string {

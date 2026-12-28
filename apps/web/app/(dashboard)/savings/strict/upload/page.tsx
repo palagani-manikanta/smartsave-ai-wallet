@@ -2,6 +2,7 @@
 
 import React, { useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { CheckCircle2, XCircle, FileText, Upload, Loader2, AlertCircle } from "lucide-react";
 import { PageHeader } from "@/components/shared/Typography";
 import { Button } from "@/components/shared/Button";
@@ -13,6 +14,7 @@ const ACCEPT = ".pdf,.png,.jpg,.jpeg,.txt";
 const MAX_BYTES = 10 * 1024 * 1024;
 
 export default function DocumentUploadPage() {
+  const router = useRouter();
   const request = useSmartSaveStore((s) => s.currentVerificationRequest);
   const uploadProofDocument = useSmartSaveStore((s) => s.uploadProofDocument);
   const cancelVerification = useSmartSaveStore((s) => s.cancelVerification);
@@ -170,8 +172,11 @@ export default function DocumentUploadPage() {
           className="w-full"
           disabled={busy}
           onClick={async () => {
-            await cancelVerification();
-            window.location.href = "/savings/strict";
+            setBusy(true);
+            const ok = await cancelVerification();
+            setBusy(false);
+            if (ok) router.push("/savings/strict");
+            else setError(useSmartSaveStore.getState().lastError ?? "Could not cancel. Please try again.");
           }}
         >
           Cancel withdrawal
