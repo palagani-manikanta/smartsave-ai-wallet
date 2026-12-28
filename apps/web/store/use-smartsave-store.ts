@@ -44,7 +44,10 @@ interface SmartSaveState {
   transactions: Transaction[];
   notifications: Notification[];
   settings: AppSettings;
+  /** The strict withdrawal the upload page works on. */
   currentVerificationRequest: VerificationRequest | null;
+  /** Strict withdrawals still waiting for a bill, newest first (from the server). */
+  openWithdrawals: VerificationRequest[];
 
   load: (profile: ProfileInput) => Promise<void>;
   fetchData: () => Promise<void>;
@@ -61,7 +64,10 @@ interface SmartSaveState {
    */
   initiateStrictSavingsWithdrawal: (amount: number) => Promise<StrictWithdrawalStart | null>;
   uploadProofDocument: (file: File) => Promise<VerificationResult | null>;
-  cancelVerification: () => Promise<boolean>;
+  /** Pick an open withdrawal to upload a bill for. */
+  resumeVerification: (requestId: string) => void;
+  /** Cancel the given open withdrawal, or the current one. */
+  cancelVerification: (requestId?: string) => Promise<boolean>;
   updateThreshold: (amount: number) => Promise<boolean>;
 
   markNotificationsAsRead: () => Promise<void>;
@@ -97,6 +103,7 @@ const empty = {
   notifications: [] as Notification[],
   settings: { theme: "dark", biometricsEnabled: true, notificationsEnabled: true, strictModeEnabled: true } as AppSettings,
   currentVerificationRequest: null as VerificationRequest | null,
+  openWithdrawals: [] as VerificationRequest[],
 };
 
 const messageOf = (err: unknown) => (err instanceof ApiError || err instanceof Error ? err.message : "Something went wrong.");
@@ -165,8 +172,8 @@ export const useSmartSaveStore = create<SmartSaveState>()((set, get) => {
     },
 
     fetchData: async () => {
-      const [{ profile }, { transactions }, { notifications }] = await Promise.all([
-        api<{ profile: unknown }>("/users/profile"),
+      const [{ profile, openWithdrawals = [] }, { transactions }, { notifications }] = await Promise.all([
+        api<{ profile: unknown; openWithdrawals?: VerificationRequest[] }>("/users/profile"),
         api<{ transactions: Transaction[] }>("/transactions?limit=200"),
         api<{ notifications: Notification[] }>("/notifications"),
       ]);
@@ -174,6 +181,11 @@ export const useSmartSaveStore = create<SmartSaveState>()((set, get) => {
         ...mapProfile(profile),
         transactions: transactions.map((t) => ({ ...t, amount: Number(t.amount) })),
         notifications,
+        openWithdrawals,
+        // Keep the request the user is working on while it is still open. After a
+        // reload it is gone from memory, so pick the newest open one from the server.
+        currentVerificationRequest:
+          openWithdrawals.find((r) => r.id === get().currentVerificationRequest?.id) ?? openWithdrawals[0] ?? null,
       });
     },
 
@@ -247,14 +259,16 @@ export const useSmartSaveStore = create<SmartSaveState>()((set, get) => {
       }
     },
 
-    cancelVerification: async () => {
-      const request = get().currentVerificationRequest;
-      if (!request) return true;
-      const ok = await run(() =>
-        api("/strict-savings/decide", { method: "POST", json: { requestId: request.id, status: "REJECTED" } })
-      );
-      set({ currentVerificationRequest: null });
-      return ok;
+    resumeVerification: (requestId) => {
+      const request = get().openWithdrawals.find((r) => r.id === requestId);
+      if (request) set({ currentVerificationRequest: request });
+    },
+
+    cancelVerification: async (requestId) => {
+      const id = requestId ?? get().currentVerificationRequest?.id;
+      if (!id) return true;
+      if (get().currentVerificationRequest?.id === id) set({ currentVerificationRequest: null });
+      return run(() => api("/strict-savings/decide", { method: "POST", json: { requestId: id, status: "REJECTED" } }));
     },
 
     updateThreshold: (amount) => run(() => api("/strict-savings/threshold", { method: "POST", json: { amount } })),

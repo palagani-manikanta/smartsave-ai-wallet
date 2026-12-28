@@ -547,6 +547,68 @@ describe("bill total and document reuse", () => {
   });
 });
 
+describe("open withdrawals and the strict balance", () => {
+  const start = (amount: number) => request(app).post("/api/v1/strict-savings/withdraw").set(auth).send({ amount });
+
+  it("refuses a new request when open ones would add up to more than the balance", async () => {
+    expect((await start(300)).status).toBe(200);
+    const over = await start(300);
+    expect(over.status).toBe(409);
+    expect(over.body.code).toBe("OPEN_WITHDRAWALS_EXCEED_BALANCE");
+    expect(over.body.message).toContain("$300.00");
+    // Exactly the rest of the balance is still fine.
+    expect((await start(200)).status).toBe(200);
+    expect(await prisma.verificationRequest.count({ where: { userId: DEMO } })).toBe(2);
+  });
+
+  it("parallel starts cannot together claim more than the balance", async () => {
+    const results = await Promise.all(Array.from({ length: 6 }, () => start(200)));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 200, 409, 409, 409, 409]);
+    expect(await prisma.verificationRequest.count({ where: { userId: DEMO, status: "PENDING_VERIFICATION" } })).toBe(2);
+  });
+
+  it("cancelled, expired, rejected and approved requests no longer count", async () => {
+    const cancelled = await startWithdrawal(400);
+    await request(app).post("/api/v1/strict-savings/decide").set(auth).send({ requestId: cancelled, status: "REJECTED" });
+
+    const expired = await startWithdrawal(400);
+    await prisma.verificationRequest.update({ where: { id: expired }, data: { expiresAt: new Date(Date.now() - 1000) } });
+
+    stub.handlers["/verify"] = () => ({
+      status: 200,
+      body: { approved: false, essential: false, category: "Gaming", confidence: 0.9, reason: "Video games", model: "stub" },
+    });
+    expect((await upload(await startWithdrawal(400))).body.data.decision).toBe("REJECTED");
+
+    // Approved: 100 is paid out, leaving 400.
+    stub.handlers["/verify"] = defaultHandlers()["/verify"]!;
+    expect((await upload(await startWithdrawal(100))).body.data.decision).toBe("APPROVED");
+    await prisma.strictSavings.update({ where: { userId: DEMO }, data: { balance: 400 } });
+
+    expect((await start(400)).status).toBe(200);
+  });
+
+  it("a request being checked still counts", async () => {
+    const id = await startWithdrawal(300);
+    await prisma.verificationRequest.update({ where: { id }, data: { status: "VERIFYING" } });
+    expect((await start(300)).status).toBe(409);
+  });
+
+  it("the profile lists open requests so the app can resume or cancel them", async () => {
+    const id = await startWithdrawal(120);
+    const before = await request(app).get("/api/v1/users/profile").set(auth);
+    expect(before.body.data.openWithdrawals).toEqual([
+      expect.objectContaining({ id, amount: 120, status: "PENDING_VERIFICATION" }),
+    ]);
+    const strict = await request(app).get("/api/v1/strict-savings").set(auth);
+    expect(strict.body.data.openWithdrawals).toHaveLength(1);
+
+    await upload(id, "CITY HOSPITAL\nTotal Due: 120.00");
+    const after = await request(app).get("/api/v1/users/profile").set(auth);
+    expect(after.body.data.openWithdrawals).toEqual([]);
+  });
+});
+
 describe("lock end date", () => {
   const endLock = () =>
     prisma.strictSavings.update({ where: { userId: DEMO }, data: { endDate: new Date(Date.now() - 1000) } });
