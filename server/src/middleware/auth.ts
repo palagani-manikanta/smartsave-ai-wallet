@@ -22,17 +22,23 @@ export const authMiddleware = async (req: AuthRequest, _res: Response, next: Nex
     return next();
   }
 
-  if (!env.clerkSecretKey) {
+  if (!env.clerkSecretKey && !env.clerkJwtKey) {
     return next(new UnauthorizedError(env.demoMode ? "Use the demo sign-in" : "Sign-in is not configured on the server"));
   }
 
   try {
-    const payload = await verifyToken(token, { secretKey: env.clerkSecretKey, clockSkewInMs: 10_000 });
+    const payload = await verifyToken(token, {
+      // With the PEM key the check is local; otherwise Clerk's public keys are fetched (and cached).
+      ...(env.clerkJwtKey ? { jwtKey: env.clerkJwtKey } : { secretKey: env.clerkSecretKey }),
+      ...(env.clerkAuthorizedParties.length ? { authorizedParties: env.clerkAuthorizedParties } : {}),
+      clockSkewInMs: 10_000,
+    });
     if (!payload?.sub) throw new Error("Token has no subject");
     req.userId = payload.sub;
     next();
   } catch (error) {
-    logger.warn({ err: error instanceof Error ? error.message : error }, "Clerk token rejected");
+    // The reason (expired, wrong key, wrong site...) goes to the log, not to the client.
+    logger.warn(`Clerk token rejected: ${error instanceof Error ? error.message : String(error)}`);
     next(new UnauthorizedError("Your session has expired. Please sign in again."));
   }
 };

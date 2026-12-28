@@ -124,6 +124,8 @@ Without a `.env`, Compose uses demo mode and a local database password.
 | `DATABASE_URL` | API, wallet service | PostgreSQL connection (for running without Docker) |
 | `CLERK_SECRET_KEY` | API, web | Clerk secret key (real sign-in) |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | web (build time) | Clerk publishable key (real sign-in) |
+| `CLERK_JWT_KEY` | API | Optional. Clerk's PEM public key; the API then checks tokens without calling Clerk. One line, `\n` for line breaks |
+| `CLERK_AUTHORIZED_PARTIES` | API | Optional, comma separated. Web app origins allowed to use the API; tokens from other sites are refused |
 | `GEMINI_API_KEY` | AI service | Optional. Without it the keyword rules are used |
 | `GEMINI_MODEL` | AI service | Default `gemini-2.5-flash` |
 | `GEMINI_TIMEOUT_S`, `GEMINI_BUDGET_S` | AI service | Seconds for one Gemini call (default 20) and for all attempts on one bill (default 30). After that the keyword rules answer |
@@ -143,8 +145,10 @@ Without a `.env`, Compose uses demo mode and a local database password.
 1. Create a Clerk application and copy its keys.
 2. In `.env` set `DEMO_MODE=false`, `NEXT_PUBLIC_DEMO_MODE=false`,
    `CLERK_SECRET_KEY` and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`.
-3. Optional: set `GEMINI_API_KEY`.
-4. `docker compose up --build` (the web app must be rebuilt when `NEXT_PUBLIC_*` values change).
+3. Recommended: set `CLERK_AUTHORIZED_PARTIES` to your web app's origin (for example
+   `http://localhost:3000`). Optional: `CLERK_JWT_KEY` to check tokens without calling Clerk.
+4. Optional: set `GEMINI_API_KEY`.
+5. `docker compose up --build` (the web app must be rebuilt when `NEXT_PUBLIC_*` values change).
 
 Real users start with $0 and add money with "Add money" (simulated).
 

@@ -5,8 +5,8 @@ import { prisma } from "./prisma/client";
 
 if (env.demoMode) {
   logger.warn("DEMO_MODE is on: anyone who can reach this API can use the shared demo account. Do not use with real data.");
-} else if (!env.clerkSecretKey) {
-  logger.error("CLERK_SECRET_KEY is not set and DEMO_MODE is off, so nobody can sign in. See .env.example.");
+} else if (!env.clerkSecretKey && !env.clerkJwtKey) {
+  logger.error("Neither CLERK_SECRET_KEY nor CLERK_JWT_KEY is set and DEMO_MODE is off, so nobody can sign in. See .env.example.");
 }
 
 const server = app.listen(env.port, async () => {
