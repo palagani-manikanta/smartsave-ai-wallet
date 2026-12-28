@@ -10,7 +10,7 @@ import { useTheme } from "@/components/providers/ThemeProvider";
 import { useSmartSaveStore, useStoreFields } from "@/store/use-smartsave-store";
 import { useSignOut } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cn, displayName } from "@/lib/utils";
 
 const rowClass =
   "w-full flex items-center gap-3 px-4 py-3.5 text-left hover:bg-bg-elevated transition-colors first:rounded-t-2xl last:rounded-b-2xl";
@@ -82,12 +82,12 @@ export default function SettingsPage() {
 
       {/* ── Who is signed in ────────────────────────────────────── */}
       <Link href="/profile" className="flex items-center gap-4 rounded-2xl border border-border-subtle bg-bg-surface p-4 hover:bg-bg-elevated transition-colors">
-        <Avatar src={user.avatarUrl} name={`${user.firstName} ${user.lastName}`} size="lg" />
+        <Avatar src={user.avatarUrl} name={displayName(user)} size="lg" />
         <div className="flex-1 min-w-0">
           <p className="text-base font-semibold text-text-primary truncate">
-            {user.firstName} {user.lastName}
+            {displayName(user)}
           </p>
-          <p className="text-sm text-text-secondary truncate">{user.email}</p>
+          {user.email && <p className="text-sm text-text-secondary truncate">{user.email}</p>}
         </div>
         <ChevronRight size={16} className="text-text-tertiary flex-shrink-0" />
       </Link>

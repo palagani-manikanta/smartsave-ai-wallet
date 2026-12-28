@@ -47,3 +47,9 @@ export function debounce<T extends (...args: unknown[]) => unknown>(
     timer = setTimeout(() => fn(...args), delay);
   };
 }
+
+// ── Name to show for the signed-in user ───────────────────────────
+// Clerk accounts can have no name (and, for phone sign-up, no email).
+export function displayName(user: { firstName: string; lastName: string; email: string }): string {
+  return `${user.firstName} ${user.lastName}`.trim() || user.email || "Your account";
+}
