@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/prisma/client";
-import { ConflictError, NotFoundError, ValidationError } from "@/utils/errors";
+import { NotFoundError, ValidationError } from "@/utils/errors";
 import { DEMO_USER_ID } from "@/config/env";
 
 /** Starting balances for the shared demo user. Real users start at zero. */
@@ -31,47 +31,40 @@ export class UserService {
       ? { firstName: "Demo", lastName: "User", email: "demo@smartsave.local", avatarUrl: null }
       : data;
 
-    try {
-      return await prisma.$transaction(async (tx) => {
-        await tx.user.upsert({
-          where: { id },
-          update: profile,
-          create: { id, ...profile },
-        });
-
-        const endDate = new Date();
-        endDate.setDate(endDate.getDate() + 30);
-
-        // upsert with an empty update = "create if missing", without a read first.
-        await tx.wallet.upsert({
-          where: { userId: id },
-          update: {},
-          create: {
-            userId: id,
-            balance: isDemo ? DEMO_START.wallet : 0,
-            cardNumber: `**** **** **** ${Math.floor(1000 + Math.random() * 9000)}`,
-          },
-        });
-        await tx.normalSavings.upsert({
-          where: { userId: id },
-          update: {},
-          create: { userId: id, balance: isDemo ? DEMO_START.normalSavings : 0 },
-        });
-        await tx.strictSavings.upsert({
-          where: { userId: id },
-          update: {},
-          create: { userId: id, balance: isDemo ? DEMO_START.strictSavings : 0, endDate },
-        });
-        await tx.settings.upsert({ where: { userId: id }, update: {}, create: { userId: id } });
-
-        return tx.user.findUniqueOrThrow({ where: { id }, include: profileInclude });
+    return prisma.$transaction(async (tx) => {
+      await tx.user.upsert({
+        where: { id },
+        update: profile,
+        create: { id, ...profile },
       });
-    } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-        throw new ConflictError("This email is already linked to another account");
-      }
-      throw err;
-    }
+
+      const endDate = new Date();
+      endDate.setDate(endDate.getDate() + 30);
+
+      // upsert with an empty update = "create if missing", without a read first.
+      await tx.wallet.upsert({
+        where: { userId: id },
+        update: {},
+        create: {
+          userId: id,
+          balance: isDemo ? DEMO_START.wallet : 0,
+          cardNumber: `**** **** **** ${Math.floor(1000 + Math.random() * 9000)}`,
+        },
+      });
+      await tx.normalSavings.upsert({
+        where: { userId: id },
+        update: {},
+        create: { userId: id, balance: isDemo ? DEMO_START.normalSavings : 0 },
+      });
+      await tx.strictSavings.upsert({
+        where: { userId: id },
+        update: {},
+        create: { userId: id, balance: isDemo ? DEMO_START.strictSavings : 0, endDate },
+      });
+      await tx.settings.upsert({ where: { userId: id }, update: {}, create: { userId: id } });
+
+      return tx.user.findUniqueOrThrow({ where: { id }, include: profileInclude });
+    });
   }
 
   /** Demo mode only: reset the shared demo user to its starting balances and an empty history. */
