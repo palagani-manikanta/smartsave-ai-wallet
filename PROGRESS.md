@@ -564,12 +564,66 @@ Branch `claude/smartsave-2026-12-28-open-withdrawals`, made from `claude/smartsa
 3. Try OCR on real phone photos of bills.
 4. Test `start-dev.ps1` on Windows.
 
+## Night 12 (2026-12-29)
+
+Branch `claude/smartsave-2026-12-29-signin`, made from `master` (commit 9167d79, CI green).
+Pull requests #3, #4 and #5 are all merged, so there was nothing to build on top of.
+
+Real Clerk keys are still not available, so tonight tested the API side of real sign-in
+(DEMO_MODE off) with tokens in Clerk's format signed by a test key.
+
+### Done
+
+- **API sign-in options**: `CLERK_JWT_KEY` (Clerk's PEM public key; tokens are checked locally,
+  no call to Clerk) and `CLERK_AUTHORIZED_PARTIES` (tokens made for another site are refused).
+  Both optional. Passed through Compose, documented in `.env.example` and the README.
+  The log now says why a token was refused (expired, wrong site, ...); the client still gets a plain 401.
+- **Email locked people out (real-mode bug)**: `User.email` was unique. A user deleted and made
+  again in Clerk (new id, same email) got 409 on every sign-in and could not use the app, and
+  anyone could send another person's email first and block them. Phone-only Clerk accounts (no
+  email) got 400. Now the email is plain profile info: not unique (migration
+  `20261229010000_email_not_unique` drops the unique index, the normal index stays) and may be empty.
+- **Web**: Profile and Settings show the email, or "Your account", when the Clerk account has no name.
+- **Tests** `server/tests/auth.test.ts` (21 tests, DEMO_MODE off): first sign-in creates $0 accounts;
+  expired, not-yet-valid, wrong key, wrong site, edited, no-subject and garbage tokens get 401; the
+  demo token and demo reset do not work; user B cannot upload a bill for or cancel A's request,
+  and cannot see A's history or notifications; transfers are sent for the signed-in user only.
+
+### Tested tonight
+
+- API tests 87 passed (21 new). Before the email fix, the 3 email tests failed (409, 409, 400). Checked.
+- Python: OCR 19, AI 23, wallet 16 passed. Typecheck, API build and `next build` (demo mode) pass.
+- All 5 services on this machine with PostgreSQL 16 (`start-dev.sh`, demo mode):
+  `scripts/smoke-test.sh` 18/18, `scripts/ui-smoke.mjs` 16 steps passed.
+- A second API on port 5100 with `DEMO_MODE=false` and `CLERK_JWT_KEY`, using the real Python
+  services, with curl and self-signed tokens: two users signed in with the same email (both 200),
+  a user with no email signed in (200), demo token and wrong-site token got 401. User A added $200,
+  locked $150, asked for $100 and uploaded `demo/hospital_bill.png.txt`: approved (Medical), A ended
+  with wallet $150 and strict $50. User B uploading to A's request got 404; B's balances stayed $0.
+
+### Still broken or not done
+
+- Signing in on a real Clerk instance (the web side, Clerk's own pages) not tried: no keys.
+  Gemini not called for real.
+- OCR straightening tested only on generated photos, not real phone photos.
+- `start-dev.ps1` not run on Windows.
+- Docker images not built on this machine; CI runs Compose end to end.
+
+### Next steps (in order)
+
+1. Check CI on tonight's push.
+2. Real Clerk sign-in with test keys (set `CLERK_AUTHORIZED_PARTIES` too).
+3. Try OCR on real phone photos of bills.
+4. Test `start-dev.ps1` on Windows.
+
 ## Env variables to set for real keys
 
 In `.env` at the repo root (see `.env.example`):
 
 - `DEMO_MODE=false`, `NEXT_PUBLIC_DEMO_MODE=false`
 - `CLERK_SECRET_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` (new keys, after rotating the leaked ones)
+- Recommended: `CLERK_AUTHORIZED_PARTIES` (your web app origin, for example `http://localhost:3000`)
+- Optional: `CLERK_JWT_KEY` (Clerk's PEM public key, one line with `\n`)
 - `POSTGRES_PASSWORD` (anything strong)
 - Optional: `GEMINI_API_KEY` (and `GEMINI_MODEL`, default `gemini-2.5-flash`;
   `GEMINI_TIMEOUT_S` default 20, `GEMINI_BUDGET_S` default 30)
