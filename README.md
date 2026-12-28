@@ -72,6 +72,8 @@ Checked end to end with `scripts/smoke-test.sh` (API) and `scripts/ui-smoke.mjs`
 Money safety:
 
 - Every transfer runs in one PostgreSQL transaction with row locks; balances use exact decimals
+- Many transfers at once wait their turn for a database connection instead of failing
+  (the smoke test sends 30 at the same time)
 - A strict withdrawal is approved by the server only. The browser cannot approve its own request
 - Uploading twice, or a retry after a timeout, cannot pay out twice (idempotency key)
 - Each transfer has a deadline; the wallet service never commits after it. If a payout gets no
@@ -130,6 +132,8 @@ Without a `.env`, Compose uses demo mode and a local database password.
 | `API_PROXY_URL` | web (build time) | Where Next.js forwards `/api/v1`. Default `http://localhost:5000` |
 | `TESSERACT_CMD` | OCR service | Path to `tesseract.exe` on Windows if it is not on PATH |
 | `OCR_MAX_PDF_PAGES` | OCR service | Pages of a scanned PDF to OCR. Default 5 |
+| `WALLET_DB_POOL_SIZE` | wallet service | Database connections it keeps open. Default 10 |
+| `WALLET_DB_WAIT_S` | wallet service | Seconds a transfer waits for a free connection when all are busy. Default 10 |
 
 ### Use real accounts (Clerk) and Gemini
 
@@ -164,7 +168,8 @@ cd mcp/wallet-server && python -m pytest   # same for ocr-server and ai-server
 ./scripts/smoke-test.sh                    # against a running stack in demo mode
 ```
 
-GitHub Actions runs all of these, plus `docker compose up` with the smoke test, on every push.
+GitHub Actions runs all of these, plus `docker compose up` with the API smoke test and the
+browser smoke test (`scripts/ui-smoke.mjs`), on every push.
 
 ## Limits (demo only)
 
