@@ -61,9 +61,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "email"
-                ],
                 "properties": {
                   "firstName": {
                     "type": "string"
@@ -72,7 +69,8 @@
                     "type": "string"
                   },
                   "email": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Shown in the profile only. Empty if the Clerk account has no email. Not unique: the user is identified by the Clerk user id in the token."
                   },
                   "avatarUrl": {
                     "type": "string",

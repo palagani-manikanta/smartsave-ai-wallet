@@ -12,7 +12,8 @@ const description = z.string().trim().max(100, "Description is too long").option
 export const syncUserSchema = z.object({
   firstName: z.string().trim().max(100).default(""),
   lastName: z.string().trim().max(100).default(""),
-  email: z.string().trim().pipe(z.email("Invalid email address")),
+  // Empty when the Clerk account has no email (for example a phone sign-up).
+  email: z.string().trim().max(320).pipe(z.union([z.literal(""), z.email("Invalid email address")])).default(""),
   avatarUrl: z.url("Invalid avatar URL").max(2048).optional().nullable(),
 });
 
