@@ -175,6 +175,11 @@ cd mcp/wallet-server && python -m pytest   # same for ocr-server and ai-server
 ./scripts/smoke-test.sh                    # against a running stack in demo mode
 ```
 
+The API tests also cover real sign-in with `DEMO_MODE` off (`server/tests/auth.test.ts`): tokens
+in Clerk's format, signed with a test key, checked through `CLERK_JWT_KEY`. They check that bad
+tokens are refused and that two users cannot see or touch each other's money. This tests the API
+side only; signing in on a real Clerk instance has not been tried yet.
+
 GitHub Actions runs all of these, plus `docker compose up` with the API smoke test and the
 browser smoke test (`scripts/ui-smoke.mjs`), on every push.
 
