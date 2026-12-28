@@ -5,6 +5,7 @@ import { Avatar, PageHeader } from "@/components/shared/Typography";
 import { useStoreFields } from "@/store/use-smartsave-store";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { IS_DEMO } from "@/lib/demo";
+import { displayName } from "@/lib/utils";
 
 export default function ProfilePage() {
   const { user, wallet, normalSavings, strictSavings } = useStoreFields("user", "wallet", "normalSavings", "strictSavings");
@@ -23,12 +24,12 @@ export default function ProfilePage() {
       <PageHeader back="/settings" title="Profile" />
 
       <section className="flex items-center gap-4 rounded-2xl border border-border-subtle bg-bg-surface p-4">
-        <Avatar src={user.avatarUrl} name={`${user.firstName} ${user.lastName}`} size="xl" />
+        <Avatar src={user.avatarUrl} name={displayName(user)} size="xl" />
         <div className="min-w-0">
           <p className="text-lg font-semibold text-text-primary truncate">
-            {user.firstName} {user.lastName}
+            {displayName(user)}
           </p>
-          <p className="text-sm text-text-secondary truncate">{user.email}</p>
+          {user.email && <p className="text-sm text-text-secondary truncate">{user.email}</p>}
           {user.joinedAt && (
             <p className="text-xs text-text-tertiary mt-1">Joined {formatDate(user.joinedAt, "long")}</p>
           )}
