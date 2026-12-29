@@ -616,6 +616,52 @@ Real Clerk keys are still not available, so tonight tested the API side of real 
 3. Try OCR on real phone photos of bills.
 4. Test `start-dev.ps1` on Windows.
 
+## Night 13 (2026-12-30)
+
+Branch `claude/smartsave-2026-12-30-history-direction`, made from `master` (commit 3ac4a5c, CI green).
+Pull request #6 was merged, so there was nothing to build on top of.
+
+The next steps from night 12 all need things this run does not have (real Clerk keys, real
+phone photos, Windows). So tonight looked at every page again on desktop and phone sizes.
+
+### Done
+
+- **Direction of moves in account histories**: on the Wallet page, "Wallet to savings $39.54"
+  looked the same as money coming in. Each account's history (Wallet, Savings, Strict, and
+  History filtered to one account) now shows `-$39.54` when money left that account and
+  `+$39.54` in green when it came in, with a matching arrow. The all-accounts list keeps no sign.
+- **See all**: Strict and normal savings now show the last 5 rows and a "See all" link, like the
+  Wallet page (normal savings showed 5 rows with no way to see the rest). Each "See all" opens
+  History on that account's filter.
+- **History filter in the address**: `/history?account=MAIN|SAVINGS|STRICT`. A reload or Back
+  keeps the filter.
+- **UI smoke test**: new step `09b-account-history-signs`, plus a reload check on the History filter.
+  On the old code it fails (checked).
+
+### Tested tonight
+
+- Typecheck, API build and `next build` (demo mode) pass. API tests 87 passed.
+  Python: OCR 19, AI 23, wallet 16 passed.
+- All 5 services on this machine with PostgreSQL 16 (`start-dev.sh`, demo mode):
+  `scripts/smoke-test.sh` 18/18, `scripts/ui-smoke.mjs` all steps passed (including the new one).
+- Docker: the daemon ran here for the first time, but image builds fail inside this sandbox
+  (its network proxy breaks TLS for `apk` and `pip` inside containers). Not a repo problem;
+  CI builds and runs Compose end to end.
+
+### Still broken or not done
+
+- Same as night 12: real Clerk sign-in on the web side and Gemini not tried (no keys);
+  OCR only tested on generated photos; `start-dev.ps1` not run on Windows.
+- History is grouped under "Settings" in the nav (on purpose, from an earlier night). Fine on
+  phones, a little odd on desktop.
+
+### Next steps (in order)
+
+1. Check CI on tonight's pull request.
+2. Real Clerk sign-in with test keys (set `CLERK_AUTHORIZED_PARTIES` too).
+3. Try OCR on real phone photos of bills.
+4. Test `start-dev.ps1` on Windows.
+
 ## Env variables to set for real keys
 
 In `.env` at the repo root (see `.env.example`):
