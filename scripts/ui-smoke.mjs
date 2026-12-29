@@ -148,6 +148,28 @@ await step("09-savings", async () => {
   await page.getByText("$500.56").first().waitFor();
 });
 
+await step("09b-account-history-signs", async () => {
+  // The split moved $360.56 wallet -> strict and $39.54 wallet -> savings.
+  // Each account's history signs a move from its own side.
+  const amountText = (t) => page.getByText(t, { exact: true }).first().waitFor();
+  await page.goto(WEB + "/wallet");
+  await amountText("-$360.56");
+  await amountText("-$39.54");
+  await page.goto(WEB + "/savings/strict");
+  await amountText("+$360.56");
+  await page.goto(WEB + "/savings/normal");
+  await amountText("+$39.54");
+  // "See all" opens History already filtered to that account.
+  await page.getByRole("link", { name: "See all" }).click();
+  await page.waitForURL(/\/history\?account=SAVINGS$/);
+  await page.getByRole("button", { name: "Savings", exact: true, pressed: true }).waitFor();
+  await amountText("+$39.54");
+  // All accounts: a move is neither gained nor lost, so it has no sign.
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await page.waitForURL(/\/history$/);
+  await amountText("$360.56");
+});
+
 await step("10-history", async () => {
   await page.goto(WEB + "/history");
   // A move between two of the user's accounts is one line, not two.
@@ -155,6 +177,10 @@ await step("10-history", async () => {
   // Filtered to one account, a move is still one line, not a bare "Transfer out".
   await page.getByRole("button", { name: "Wallet", exact: true }).click();
   await page.getByText("Wallet to strict savings").first().waitFor();
+  // The filter is kept in the address, so a reload keeps it.
+  await page.waitForURL(/\/history\?account=MAIN$/);
+  await page.reload();
+  await page.getByRole("button", { name: "Wallet", exact: true, pressed: true }).waitFor();
   if (await page.getByText("Transfer out").count()) throw new Error("history (Wallet filter) shows half of a move");
   // Searching for the other side's words still finds the move.
   await page.getByPlaceholder("Search").fill("moved from your wallet");

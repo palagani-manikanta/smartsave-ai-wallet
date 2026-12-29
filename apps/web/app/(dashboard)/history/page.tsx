@@ -1,15 +1,40 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { TransactionList, forAccount } from "@/components/shared/Lists";
 import { SearchBar } from "@/components/shared/SearchBar";
 import { useStoreFields } from "@/store/use-smartsave-store";
 import { cn } from "@/lib/utils";
 
+type Filter = "ALL" | "MAIN" | "SAVINGS" | "STRICT";
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: "ALL", label: "All" },
+  { id: "MAIN", label: "Wallet" },
+  { id: "SAVINGS", label: "Savings" },
+  { id: "STRICT", label: "Strict savings" },
+];
+
+// useSearchParams needs a Suspense boundary in Next.js 15.
 export default function HistoryPage() {
+  return (
+    <Suspense>
+      <History />
+    </Suspense>
+  );
+}
+
+function History() {
   const { transactions } = useStoreFields("transactions");
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeFilter, setActiveFilter] = useState<"ALL" | "MAIN" | "SAVINGS" | "STRICT">("ALL");
+  // The account filter lives in the address (?account=MAIN), so "See all" on
+  // an account page opens its own history, and Back keeps the filter.
+  const router = useRouter();
+  const pathname = usePathname();
+  const fromUrl = useSearchParams().get("account");
+  const activeFilter: Filter = FILTERS.some((f) => f.id === fromUrl) ? (fromUrl as Filter) : "ALL";
+  const setActiveFilter = (id: Filter) =>
+    router.replace(id === "ALL" ? pathname : `${pathname}?account=${id}`, { scroll: false });
 
   // Account filter first (keeps both rows of a move), then search. A move
   // matches the search if either of its rows does, so it stays one line.
@@ -42,12 +67,7 @@ export default function HistoryPage() {
 
         {/* Filter Pills */}
         <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-          {[
-            { id: "ALL", label: "All" },
-            { id: "MAIN", label: "Wallet" },
-            { id: "SAVINGS", label: "Savings" },
-            { id: "STRICT", label: "Strict savings" },
-          ].map((filter) => {
+          {FILTERS.map((filter) => {
             const isActive = activeFilter === filter.id;
 
             return (
@@ -55,7 +75,7 @@ export default function HistoryPage() {
                 key={filter.id}
                 type="button"
                 aria-pressed={isActive}
-                onClick={() => setActiveFilter(filter.id as typeof activeFilter)}
+                onClick={() => setActiveFilter(filter.id)}
                 className={cn(
                   "px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors border",
                   isActive
@@ -72,7 +92,11 @@ export default function HistoryPage() {
 
       {/* ── Transaction List ──────────────────────────────────────── */}
       <div className="rounded-2xl border border-border-subtle bg-bg-surface">
-        <TransactionList transactions={filteredTransactions} title="" />
+        <TransactionList
+          transactions={filteredTransactions}
+          account={activeFilter === "ALL" ? undefined : activeFilter}
+          title=""
+        />
       </div>
     </div>
   );
