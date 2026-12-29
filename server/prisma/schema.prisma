@@ -13,7 +13,7 @@ model User {
   id        String   @id // Clerk user ID (e.g. user_...)
   firstName String
   lastName  String
-  email     String   @unique
+  email     String   // copied from Clerk for display; can be empty (phone sign-up); not unique
   avatarUrl String?
   joinedAt  DateTime @default(now())
   createdAt DateTime @default(now())
