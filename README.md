@@ -66,7 +66,8 @@ Checked end to end with `scripts/smoke-test.sh` (API) and `scripts/ui-smoke.mjs`
   finished or cancelled from the withdraw page
 - Strict withdrawal after the lock end date: paid out at once, no bill needed
 - History of all transactions, including blocked withdrawals. A move between two of your
-  own accounts shows as one line
+  own accounts shows as one line. In one account's history (Wallet, Savings, Strict, or the
+  History filter) a move shows `-` if money left that account and `+` if it came in
 - Notifications: new ones are marked when you open the page, clear all (asks first)
 - Every page checks sign-in on the server and sends you to `/sign-in` if you are signed out
 
