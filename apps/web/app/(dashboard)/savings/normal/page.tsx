@@ -95,7 +95,9 @@ export default function NormalSavingsPage() {
       {/* ── History ─────────────────────────────────────────────── */}
       <TransactionList
         transactions={forAccount(transactions, "SAVINGS")}
+        account="SAVINGS"
         title="Normal savings history"
+        seeAllHref="/history?account=SAVINGS"
         limit={5}
       />
 

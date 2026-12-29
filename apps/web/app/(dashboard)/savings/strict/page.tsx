@@ -137,7 +137,13 @@ export default function StrictSavingsPage() {
         />
       </section>
 
-      <TransactionList transactions={forAccount(transactions, "STRICT")} title="Strict savings history" />
+      <TransactionList
+        transactions={forAccount(transactions, "STRICT")}
+        account="STRICT"
+        title="Strict savings history"
+        seeAllHref="/history?account=STRICT"
+        limit={5}
+      />
 
       <Modal
         isOpen={isDepositOpen}
