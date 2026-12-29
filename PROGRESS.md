@@ -2,8 +2,8 @@
 
 Work log. Read this first before continuing.
 
-Nights 1 to 9 were on `claude/smartsave-fix` (pull request #3). From night 10 each night has its
-own branch `claude/smartsave-YYYY-MM-DD-<topic>` and one pull request. While an earlier pull
+Nights 1 to 9 were on `smartsave-fix` (pull request #3). From night 10 each night has its
+own branch `smartsave-YYYY-MM-DD-<topic>` and one pull request. While an earlier pull
 request is still open, the new branch starts from it.
 
 ## Night 1 (2026-12-18)
@@ -48,7 +48,7 @@ withdrawals, no invented OCR text), but this branch does not contain their commi
 
 ## Night 2 (2026-12-19)
 
-Continued on `claude/smartsave-fix` from commit baa1a17 (CI was green).
+Continued on `smartsave-fix` from commit baa1a17 (CI was green).
 
 ### Done
 
@@ -470,8 +470,8 @@ Continued from commit 63b763f (CI was green on it, all jobs).
 
 ## Night 10 (2026-12-27)
 
-Branch `claude/smartsave-2026-12-27-checks`, made from `claude/smartsave-fix` (commit 1c6f027,
-CI green), because that branch is not merged yet. Opened pull request #3 for `claude/smartsave-fix`
+Branch `smartsave-2026-12-27-checks`, made from `smartsave-fix` (commit 1c6f027,
+CI green), because that branch is not merged yet. Opened pull request #3 for `smartsave-fix`
 first, since it never had one.
 
 ### Done
@@ -519,7 +519,7 @@ first, since it never had one.
 
 ## Night 11 (2026-12-28)
 
-Branch `claude/smartsave-2026-12-28-open-withdrawals`, made from `claude/smartsave-2026-12-27-checks`
+Branch `smartsave-2026-12-28-open-withdrawals`, made from `smartsave-2026-12-27-checks`
 (commit f4716d7, CI green), because pull request #4 is not merged yet. #3 was merged into `master`.
 
 ### Done
@@ -566,7 +566,7 @@ Branch `claude/smartsave-2026-12-28-open-withdrawals`, made from `claude/smartsa
 
 ## Night 12 (2026-12-29)
 
-Branch `claude/smartsave-2026-12-29-signin`, made from `master` (commit 9167d79, CI green).
+Branch `smartsave-2026-12-29-signin`, made from `master` (commit 9167d79, CI green).
 Pull requests #3, #4 and #5 are all merged, so there was nothing to build on top of.
 
 Real Clerk keys are still not available, so tonight tested the API side of real sign-in
