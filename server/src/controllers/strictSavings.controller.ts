@@ -1,6 +1,7 @@
 import { Response, NextFunction } from "express";
 import { AuthRequest } from "@/middleware/auth";
 import { StrictSavingsService } from "@/services/strictSavings.service";
+import { idempotencyKeyOf, REPLAYED_HEADER } from "@/lib/idempotency";
 import { ValidationError } from "@/utils/errors";
 import { requestIdSchema } from "@/utils/validation-schemas";
 
@@ -20,7 +21,8 @@ export class StrictSavingsController {
 
   public static async deposit(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const account = await StrictSavingsService.deposit(req.userId!, req.body.amount);
+      const { account, replayed } = await StrictSavingsService.deposit(req.userId!, req.body.amount, idempotencyKeyOf(req));
+      if (replayed) res.setHeader(REPLAYED_HEADER, "true");
       res.status(200).json({ status: "success", data: { account } });
     } catch (error) {
       next(error);
