@@ -17,7 +17,16 @@ const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 // The reused-bill step expects one 409 from the API; the browser logs it as an error.
-page.on("console", (m) => m.type() === "error" && !/status of 409/.test(m.text()) && errors.push(m.text()));
+// The lost-answer step cuts one response on purpose; the browser logs that as an error too.
+let allowCutResponse = false;
+page.on(
+  "console",
+  (m) =>
+    m.type() === "error" &&
+    !/status of 409/.test(m.text()) &&
+    !(allowCutResponse && /ERR_FAILED/.test(m.text())) &&
+    errors.push(m.text()),
+);
 
 const step = async (name, fn) => {
   await fn();
@@ -210,6 +219,35 @@ await step("12-settings", async () => {
 await step("13-profile", async () => {
   await page.goto(WEB + "/profile");
   await page.getByText("Put into strict savings so far").waitFor();
+});
+
+await step("14-lost-answer-retry", async () => {
+  // The first "Add money" reaches the server, but its answer is lost on the way back.
+  // Pressing Add again must not add the money a second time.
+  const walletBalance = async () => {
+    const res = await page.request.get(WEB + "/api/v1/users/profile", { headers: { Authorization: "Bearer demo" } });
+    return Number((await res.json()).data.profile.wallet.balance);
+  };
+  const before = await walletBalance();
+  const keys = [];
+  page.on("request", (r) => r.url().endsWith("/api/v1/wallet/deposit") && keys.push(r.headers()["idempotency-key"]));
+  allowCutResponse = true;
+  await page.route("**/api/v1/wallet/deposit", async (route) => {
+    await route.fetch(); // the server applies it
+    await route.abort("failed"); // the browser never hears back
+  }, { times: 1 });
+  await page.goto(WEB + "/wallet");
+  await page.getByRole("button", { name: "Add money" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Amount").fill("13");
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await dialog.getByText("Could not reach the server").waitFor();
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await dialog.waitFor({ state: "detached" });
+  allowCutResponse = false;
+  const after = await walletBalance();
+  if (keys.length !== 2 || !keys[0] || keys[0] !== keys[1]) throw new Error(`expected one key sent twice, got ${JSON.stringify(keys)}`);
+  if (Math.round((after - before) * 100) !== 1300) throw new Error(`wallet went from ${before} to ${after}, expected +13`);
 });
 
 await browser.close();
