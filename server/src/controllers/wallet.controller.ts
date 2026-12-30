@@ -1,6 +1,7 @@
 import { Response, NextFunction } from "express";
 import { AuthRequest } from "@/middleware/auth";
 import { WalletService } from "@/services/wallet.service";
+import { idempotencyKeyOf, REPLAYED_HEADER } from "@/lib/idempotency";
 
 export class WalletController {
   public static async getWallet(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
@@ -20,7 +21,8 @@ export class WalletController {
     try {
       const userId = req.userId!;
       const { amount, description } = req.body;
-      const wallet = await WalletService.deposit(userId, amount, description);
+      const { wallet, replayed } = await WalletService.deposit(userId, amount, description, idempotencyKeyOf(req));
+      if (replayed) res.setHeader(REPLAYED_HEADER, "true");
       res.status(200).json({
         status: "success",
         data: { wallet },
@@ -34,7 +36,8 @@ export class WalletController {
     try {
       const userId = req.userId!;
       const { amount, description } = req.body;
-      const wallet = await WalletService.withdraw(userId, amount, description);
+      const { wallet, replayed } = await WalletService.withdraw(userId, amount, description, idempotencyKeyOf(req));
+      if (replayed) res.setHeader(REPLAYED_HEADER, "true");
       res.status(200).json({
         status: "success",
         data: { wallet },

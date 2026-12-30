@@ -109,7 +109,13 @@ export default function WalletPage() {
       </section>
 
       {/* ── Recent transactions ─────────────────────────────────── */}
-      <TransactionList transactions={forAccount(transactions, "MAIN")} title="Wallet history" seeAllHref="/history" limit={5} />
+      <TransactionList
+        transactions={forAccount(transactions, "MAIN")}
+        account="MAIN"
+        title="Wallet history"
+        seeAllHref="/history?account=MAIN"
+        limit={5}
+      />
 
       {/* ── Add / send modal ────────────────────────────────────── */}
       <Modal

@@ -72,11 +72,24 @@ export function forAccount(transactions: Transaction[], account: WalletType | "A
   return transactions.filter((t) => t.walletType === account || (t.transferId && moves.has(t.transferId)));
 }
 
-function MoveItem({ out, into }: { out: Transaction; into: Transaction }) {
+/**
+ * One move between two of the user's accounts. With `account` set (an
+ * account's own history), the amount is signed from that account's side:
+ * "-" when money left it, "+" when money came in. Without it (all accounts),
+ * nothing was gained or lost overall, so the amount has no sign.
+ */
+function MoveItem({ out, into, account }: { out: Transaction; into: Transaction; account?: WalletType }) {
+  const side = account === out.walletType ? "out" : account === into.walletType ? "in" : undefined;
+  const Icon = side === "out" ? ArrowUpRight : side === "in" ? ArrowDownLeft : ArrowLeftRight;
   return (
     <div className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl">
-      <div className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 bg-bg-overlay text-text-secondary">
-        <ArrowLeftRight size={16} strokeWidth={2} />
+      <div
+        className={cn(
+          "w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0",
+          side === "in" ? "bg-success/10 text-success" : "bg-bg-overlay text-text-secondary"
+        )}
+      >
+        <Icon size={16} strokeWidth={2} />
       </div>
       <div className="flex-1 min-w-0">
         <p className="text-sm font-semibold text-text-primary truncate">
@@ -85,7 +98,10 @@ function MoveItem({ out, into }: { out: Transaction; into: Transaction }) {
         <p className="text-xs text-text-tertiary truncate">{out.description ?? "Moved between your accounts"}</p>
       </div>
       <div className="text-right flex-shrink-0">
-        <p className="text-sm font-bold number-font text-text-primary">{formatCurrency(out.amount, { currency: out.currency })}</p>
+        <p className={cn("text-sm font-bold number-font", side === "in" ? "text-success" : "text-text-primary")}>
+          {side === "out" ? "-" : side === "in" ? "+" : ""}
+          {formatCurrency(out.amount, { currency: out.currency })}
+        </p>
         <p className="text-2xs text-text-tertiary">{formatDate(out.createdAt, "relative")}</p>
       </div>
     </div>
@@ -215,6 +231,8 @@ interface TransactionListProps {
   limit?: number;
   isLoading?: boolean;
   className?: string;
+  /** Set on one account's history, so moves show "+" or "-" from its side. */
+  account?: WalletType;
 }
 
 export function TransactionList({
@@ -224,6 +242,7 @@ export function TransactionList({
   limit,
   isLoading = false,
   className,
+  account,
 }: TransactionListProps) {
   const entries = combineMoves(transactions);
   const items = limit ? entries.slice(0, limit) : entries;
@@ -263,7 +282,7 @@ export function TransactionList({
         ) : (
           items.map((entry) =>
             entry.kind === "move" ? (
-              <MoveItem key={entry.out.transferId!} out={entry.out} into={entry.in} />
+              <MoveItem key={entry.out.transferId!} out={entry.out} into={entry.in} account={account} />
             ) : (
               <TransactionItem key={entry.txn.id} transaction={entry.txn} />
             )

@@ -1,6 +1,7 @@
 import { Response, NextFunction } from "express";
 import { AuthRequest } from "@/middleware/auth";
 import { SavingsService } from "@/services/savings.service";
+import { idempotencyKeyOf, REPLAYED_HEADER } from "@/lib/idempotency";
 
 export class SavingsController {
   public static async getSavings(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
@@ -20,7 +21,8 @@ export class SavingsController {
     try {
       const userId = req.userId!;
       const { amount } = req.body;
-      const account = await SavingsService.deposit(userId, amount);
+      const { account, replayed } = await SavingsService.deposit(userId, amount, idempotencyKeyOf(req));
+      if (replayed) res.setHeader(REPLAYED_HEADER, "true");
       res.status(200).json({
         status: "success",
         data: { account },
@@ -34,7 +36,8 @@ export class SavingsController {
     try {
       const userId = req.userId!;
       const { amount } = req.body;
-      const account = await SavingsService.withdraw(userId, amount);
+      const { account, replayed } = await SavingsService.withdraw(userId, amount, idempotencyKeyOf(req));
+      if (replayed) res.setHeader(REPLAYED_HEADER, "true");
       res.status(200).json({
         status: "success",
         data: { account },

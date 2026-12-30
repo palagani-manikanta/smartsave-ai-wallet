@@ -16,6 +16,18 @@
         "type": "http",
         "scheme": "bearer"
       }
+    },
+    "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "description": "Optional. 8 to 64 letters, digits, - or _. Send the same key when you retry the same action: the money moves at most once. A replay answers 200 with the header Idempotent-Replayed: true. The same key with a different amount gets 409 IDEMPOTENCY_KEY_REUSED.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        }
+      }
     }
   },
   "security": [
@@ -191,6 +203,9 @@
           },
           "401": {
             "description": "Not signed in"
+          },
+          "409": {
+            "description": "Not enough money, or the Idempotency-Key was already used for a different amount"
           }
         },
         "requestBody": {
@@ -216,7 +231,12 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     },
     "/api/v1/wallet/withdraw": {
@@ -234,6 +254,9 @@
           },
           "401": {
             "description": "Not signed in"
+          },
+          "409": {
+            "description": "Not enough money, or the Idempotency-Key was already used for a different amount"
           }
         },
         "requestBody": {
@@ -259,7 +282,12 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     },
     "/api/v1/savings": {
@@ -296,6 +324,9 @@
           },
           "401": {
             "description": "Not signed in"
+          },
+          "409": {
+            "description": "Not enough money, or the Idempotency-Key was already used for a different amount"
           }
         },
         "requestBody": {
@@ -321,7 +352,12 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     },
     "/api/v1/savings/withdraw": {
@@ -339,6 +375,9 @@
           },
           "401": {
             "description": "Not signed in"
+          },
+          "409": {
+            "description": "Not enough money, or the Idempotency-Key was already used for a different amount"
           }
         },
         "requestBody": {
@@ -364,7 +403,12 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     },
     "/api/v1/strict-savings": {
@@ -401,6 +445,9 @@
           },
           "401": {
             "description": "Not signed in"
+          },
+          "409": {
+            "description": "Not enough money, or the Idempotency-Key was already used for a different amount"
           }
         },
         "requestBody": {
@@ -426,7 +473,12 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     },
     "/api/v1/strict-savings/withdraw": {

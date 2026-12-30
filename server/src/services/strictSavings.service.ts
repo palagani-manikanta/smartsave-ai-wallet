@@ -5,6 +5,7 @@ import { logger } from "@/config/logger";
 import { ConflictError, NotFoundError, ServiceUnavailableError } from "@/utils/errors";
 import { AiResult, OcrResult, TransferUncertainError, classifyExpense, readDocument, transfer } from "@/lib/services";
 import { sleep } from "@/lib/http";
+import { moveMoney } from "@/lib/idempotency";
 import { env } from "@/config/env";
 
 /** How long a withdrawal request waits for a document. */
@@ -46,9 +47,10 @@ export class StrictSavingsService {
   }
 
   /** Main wallet -> strict savings. */
-  public static async deposit(userId: string, amount: number) {
-    await transfer({ userId, amount, from: "MAIN_WALLET", to: "STRICT_SAVINGS", transactionType: "TRANSFER" });
-    return StrictSavingsService.getStrictAccount(userId);
+  public static async deposit(userId: string, amount: number, key?: string) {
+    const move = { userId, amount, from: "MAIN_WALLET", to: "STRICT_SAVINGS", transactionType: "TRANSFER" } as const;
+    const { replayed } = await moveMoney(move, "strict-deposit", key);
+    return { account: await StrictSavingsService.getStrictAccount(userId), replayed };
   }
 
   /**
