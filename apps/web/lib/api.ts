@@ -22,14 +22,17 @@ interface Options {
   method?: "GET" | "POST" | "PUT" | "DELETE";
   json?: unknown;
   form?: FormData;
+  /** Sent as Idempotency-Key: the server moves money at most once per key. */
+  idempotencyKey?: string;
 }
 
-export async function api<T = unknown>(path: string, { method = "GET", json, form }: Options = {}): Promise<T> {
+export async function api<T = unknown>(path: string, { method = "GET", json, form, idempotencyKey }: Options = {}): Promise<T> {
   const token = await getToken();
   if (!token) throw new ApiError("You are signed out. Please sign in again.", 401);
 
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
   if (json !== undefined) headers["Content-Type"] = "application/json";
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
 
   let res: Response;
   try {
@@ -49,4 +52,10 @@ export async function api<T = unknown>(path: string, { method = "GET", json, for
     throw new ApiError(message, res.status, typeof body?.code === "string" ? body.code : undefined);
   }
   return body?.data as T;
+}
+
+/** A random key for one money action. getRandomValues also works on plain http (randomUUID does not). */
+export function newIdempotencyKey(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
