@@ -130,12 +130,16 @@ model VerificationRequest {
   /// SHA-256 of the uploaded file. A partial unique index (see migration
   /// 20261219010000_document_hash) stops one bill paying for two withdrawals.
   documentHash   String?
+  /// Idempotency-Key the client sent when starting this withdrawal. A repeat
+  /// with the same key returns this request instead of starting another one.
+  idempotencyKey String?
   expiresAt      DateTime
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([userId, idempotencyKey])
   @@index([userId])
   @@index([status])
 }

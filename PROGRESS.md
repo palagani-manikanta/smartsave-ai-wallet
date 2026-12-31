@@ -616,6 +616,170 @@ Real Clerk keys are still not available, so tonight tested the API side of real 
 3. Try OCR on real phone photos of bills.
 4. Test `start-dev.ps1` on Windows.
 
+## Night 13 (2026-12-30)
+
+Branch `claude/smartsave-2026-12-30-history-direction`, made from `master` (commit 3ac4a5c, CI green).
+Pull request #6 was merged, so there was nothing to build on top of.
+
+The next steps from night 12 all need things this run does not have (real Clerk keys, real
+phone photos, Windows). So tonight looked at every page again on desktop and phone sizes.
+
+### Done
+
+- **Direction of moves in account histories**: on the Wallet page, "Wallet to savings $39.54"
+  looked the same as money coming in. Each account's history (Wallet, Savings, Strict, and
+  History filtered to one account) now shows `-$39.54` when money left that account and
+  `+$39.54` in green when it came in, with a matching arrow. The all-accounts list keeps no sign.
+- **See all**: Strict and normal savings now show the last 5 rows and a "See all" link, like the
+  Wallet page (normal savings showed 5 rows with no way to see the rest). Each "See all" opens
+  History on that account's filter.
+- **History filter in the address**: `/history?account=MAIN|SAVINGS|STRICT`. A reload or Back
+  keeps the filter.
+- **UI smoke test**: new step `09b-account-history-signs`, plus a reload check on the History filter.
+  On the old code it fails (checked).
+
+### Tested tonight
+
+- Typecheck, API build and `next build` (demo mode) pass. API tests 87 passed.
+  Python: OCR 19, AI 23, wallet 16 passed.
+- All 5 services on this machine with PostgreSQL 16 (`start-dev.sh`, demo mode):
+  `scripts/smoke-test.sh` 18/18, `scripts/ui-smoke.mjs` all steps passed (including the new one).
+- Docker: the daemon ran here for the first time, but image builds fail inside this sandbox
+  (its network proxy breaks TLS for `apk` and `pip` inside containers). Not a repo problem;
+  CI builds and runs Compose end to end.
+
+### Still broken or not done
+
+- Same as night 12: real Clerk sign-in on the web side and Gemini not tried (no keys);
+  OCR only tested on generated photos; `start-dev.ps1` not run on Windows.
+- History is grouped under "Settings" in the nav (on purpose, from an earlier night). Fine on
+  phones, a little odd on desktop.
+
+### Next steps (in order)
+
+1. Check CI on tonight's pull request.
+2. Real Clerk sign-in with test keys (set `CLERK_AUTHORIZED_PARTIES` too).
+3. Try OCR on real phone photos of bills.
+4. Test `start-dev.ps1` on Windows.
+
+## Night 14 (2026-12-31)
+
+Branch `claude/smartsave-2026-12-31-idempotency`, made from `claude/smartsave-2026-12-30-history-direction`
+(commit 5d891f1, CI green), because pull request #7 is not merged yet.
+
+The open next steps still need things this run does not have (Clerk keys, real phone photos,
+Windows). So tonight looked for a money-path gap instead.
+
+### Done
+
+- **A lost answer could move money twice.** Add money, send money, savings in and out, and the
+  strict lock had no idempotency key. If the answer to "Add $50" was lost (timeout, network drop)
+  the page said it failed, and pressing Add again added another $50. Now:
+  - The API accepts an `Idempotency-Key` header on those 5 routes (8 to 64 of `A-Z a-z 0-9 - _`).
+    It becomes the wallet service's unique `reference`, scoped to the user and the action, so the
+    money moves at most once per key. With a key the API also retries the wallet call (it may not
+    without one). A replay answers 200 with `Idempotent-Replayed: true`. The same key with a different
+    amount gets 409 `IDEMPOTENCY_KEY_REUSED`. A malformed key gets 400. No header: works as before.
+  - The web app sends a key with each of those moves. After an unknown failure (no answer, timeout,
+    5xx) a retry with the same amount reuses the key. A success or a 4xx starts a new key.
+  - If a move worked but reloading balances afterwards failed, the page said the move failed.
+    It now counts as done (and tries the reload again).
+- CORS allows the header and exposes `Idempotent-Replayed`. Swagger documents it.
+- Tests: 6 new API tests (all 6 fail on the old code, checked). `smoke-test.sh` new check (same key
+  3 times in parallel and once later: money added once; other amount: 409). `ui-smoke.mjs` new step
+  `14-lost-answer-retry`: the first Add money reaches the server but the browser never gets the answer;
+  pressing Add again adds the money once. On the old web code this step fails (checked).
+
+### Tested tonight
+
+- Typecheck, API build and `next build` (demo mode) pass. API tests 93 passed.
+  Python: OCR 19, AI 23, wallet 16 passed.
+- All 5 services on this machine with PostgreSQL 16 (`start-dev.sh`, demo mode):
+  `scripts/smoke-test.sh` 19/19, `scripts/ui-smoke.mjs` all steps passed.
+- Through the web proxy on port 3000 with curl: the same key twice gave 200 then 200 with
+  `idempotent-replayed: true`, and only one transaction row.
+- Docker images not built here (sandbox network problem, same as before); CI runs Compose.
+
+### Still broken or not done
+
+- Same as night 13: real Clerk sign-in on the web side and Gemini not tried (no keys);
+  OCR only tested on generated photos; `start-dev.ps1` not run on Windows.
+- The key lives in the page's memory. If you reload the page after a lost answer, the next try
+  gets a new key. The balance shown after the reload already includes the first move, so this is
+  visible, but it is not blocked.
+- Starting a strict withdrawal and uploading a bill do not take a key; they have their own
+  protection (one open request per amount, one payout per request).
+
+### Next steps (in order)
+
+1. Check CI on tonight's pull request.
+2. Real Clerk sign-in with test keys (set `CLERK_AUTHORIZED_PARTIES` too).
+3. Try OCR on real phone photos of bills.
+4. Test `start-dev.ps1` on Windows.
+
+## Night 15 (2027-01-01)
+
+Branch `claude/smartsave-2027-01-01-strict-start-key`, made from `claude/smartsave-2026-12-31-idempotency`
+(commit 22f2af9, CI green), because pull requests #7 and #8 are not merged yet.
+
+The open next steps still need things this run does not have (Clerk keys, real phone photos,
+Windows). So tonight closed the two gaps left open on night 14.
+
+### Done
+
+- **Starting a strict withdrawal could happen twice (money bug after the lock ends).** It took no
+  Idempotency-Key. After the lock end date this call pays out at once, so a lost answer and a second
+  press moved the money twice. Before the end date it opened a second request for the same amount.
+  Now `POST /strict-savings/withdraw` accepts the header:
+  - New column `VerificationRequest.idempotencyKey`, unique per user (migration
+    `20270101010000_withdrawal_idempotency_key`; NULLs do not clash, so old rows are fine).
+  - A repeat returns the same request: still open gives `PENDING_VERIFICATION` and the same
+    `requestId`; decided gives `APPROVED` or `REJECTED`; a lock-ended payout that failed is retried
+    with the same payout reference. A repeat is answered before the balance check (after a payout the
+    balance is lower). Cancelled or expired: 409, so the app makes a new key. Other amount: 409
+    `IDEMPOTENCY_KEY_REUSED`. Header `Idempotent-Replayed: true` on a repeat.
+  - The same key sent in parallel: before the end date the second call waits for the strict row lock
+    and finds the first request. After it, the unique index stops a second row and that call answers
+    503 "still being processed, safe to try again".
+- **Keys survive a reload.** Night 14 kept the key only in page memory. Now keys of moves whose
+  answer was lost are kept in sessionStorage for 15 minutes (per tab), and cleared on sign-out.
+  After 15 minutes the same amount counts as a new action.
+- Swagger and README updated.
+
+### Tested tonight
+
+- API tests 103 passed (10 new; 9 of them fail on the old code, checked; the tenth, a failed payout
+  retried, already passed through the old "reuse the failed request" path). Ran 4 times in a row, all
+  passed. Typecheck web and API, API build and `next build` (demo mode) pass.
+  Python: OCR 19, AI 23, wallet 16 passed.
+- All 5 services on this machine with PostgreSQL 16 (`start-dev.sh`, demo mode):
+  `scripts/smoke-test.sh` 20/20 (new check: the same key on strict start 3 times in parallel and once
+  later opens one request), run 3 times. `scripts/ui-smoke.mjs` all steps passed, including new
+  `15-lost-answer-reload` and `16-lost-answer-strict-withdrawal`. On the old web code both fail
+  (15: a new key after the reload; 16: no key sent).
+- With the real wallet service and the lock end date moved into the past in the database: the same
+  key sent 4 times (3 in parallel) moved $100 once (two parallel calls got 503, then 200 and a 200
+  replay). Without a key, two sends of $50 moved $100, which is the old behaviour the app no longer uses.
+- Note: the very first API test run on a fresh, empty database had 1 failure that did not come back
+  in 5 later runs. I did not find which test it was (the log was not kept). CI has been green.
+- Note: the smoke tests run many times hit the API rate limit (429). For testing I set
+  `RATE_LIMIT_PER_15_MIN=100000` in my local `.env` (not committed).
+
+### Still broken or not done
+
+- Same as night 14: real Clerk sign-in on the web side and Gemini not tried (no keys); OCR only
+  tested on generated photos; `start-dev.ps1` not run on Windows.
+- Uploading a bill takes no key; it has its own protection (one claim per request, one payout per
+  request, one bill per withdrawal).
+- Docker images not built here (sandbox network problem, same as before); CI runs Compose.
+
+### Next steps (in order)
+
+1. Check CI on tonight's pull request. Merge #7, #8 and this one in order (each builds on the last).
+2. Real Clerk sign-in with test keys (set `CLERK_AUTHORIZED_PARTIES` too).
+3. Try OCR on real phone photos of bills.
+4. Test `start-dev.ps1` on Windows.
+
 ## Env variables to set for real keys
 
 In `.env` at the repo root (see `.env.example`):

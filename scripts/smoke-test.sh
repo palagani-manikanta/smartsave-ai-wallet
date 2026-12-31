@@ -47,6 +47,34 @@ eq "$(balance strictSavings)" "$s0 + 300" "strict deposit"
 eq "$(balance wallet)" "$w0 + 500 - 100 - 300" "wallet after deposits"
 ok "lock money in strict savings"
 
+# The same Idempotency-Key sent three times (also in parallel) moves the money once
+key="smoke-$(date +%s)-$RANDOM"
+w1=$(balance wallet); n1=$(balance normalSavings)
+idem() { curl -sS -o /dev/null -w '%{http_code} %header{idempotent-replayed}\n' -X POST "$API/api/v1/savings/deposit" \
+  -H "$AUTH" -H "Content-Type: application/json" -H "Idempotency-Key: $key" -d "{\"amount\":$1}"; }
+codes=$( (idem 40 & idem 40 & idem 40 & wait) | sort | uniq -c | tr -s ' ' | paste -sd'|')
+[ "$codes" = " 1 200 | 2 200 true" ] || fail "three parallel keyed deposits gave '$codes'"
+again=$(idem 40)
+[ "$again" = "200 true" ] || fail "keyed deposit sent again later gave '$again'"
+eq "$(balance normalSavings)" "$n1 + 40" "keyed savings deposit applied once"
+eq "$(balance wallet)" "$w1 - 40" "keyed savings deposit charged once"
+other=$(idem 41)
+[ "$other" = "409 " ] || fail "same key with another amount gave '$other'"
+eq "$(balance normalSavings)" "$n1 + 40" "reused key with another amount moved money"
+ok "Idempotency-Key: a repeated request moves money once; another amount is refused"
+
+# The same Idempotency-Key on "start a strict withdrawal" (also in parallel) opens one request
+key="smoke-strict-$(date +%s)-$RANDOM"
+start() { curl -sS -X POST "$API/api/v1/strict-savings/withdraw" -H "$AUTH" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $key" -d '{"amount":5}' | jq -r .data.requestId; }
+ids=$( (start & start & start & wait) | sort -u)
+[ "$(wc -l <<<"$ids")" = 1 ] && [ -n "$ids" ] && [ "$ids" != null ] || fail "three parallel keyed strict starts gave '$ids'"
+[ "$(start)" = "$ids" ] || fail "keyed strict start sent again opened another request"
+open=$(call GET /users/profile | jq "[.data.openWithdrawals[] | select(.id == \"$ids\")] | length")
+[ "$open" = 1 ] || fail "keyed strict start: open request not listed ($open)"
+call POST /strict-savings/decide "{\"requestId\":\"$ids\",\"status\":\"REJECTED\"}" >/dev/null
+ok "Idempotency-Key: a repeated strict withdrawal start opens one request"
+
 # Bad input is rejected, nothing moves
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/api/v1/wallet/withdraw" -H "$AUTH" -H "Content-Type: application/json" -d '{"amount":-5}')
 [ "$code" = 400 ] || fail "negative amount gave $code"

@@ -10,10 +10,11 @@ import type {
   AppSettings,
   VerificationRequest,
 } from "@/types";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, newIdempotencyKey } from "@/lib/api";
 
-// All money data comes from the API. Nothing is stored in localStorage and
-// nothing is shown until the first load finishes.
+// All money data comes from the API and nothing is shown until the first load
+// finishes. The browser keeps no balances; it only keeps the idempotency keys
+// of money moves whose answer was lost (in sessionStorage, see pendingKeys).
 
 export interface ProfileInput {
   firstName: string;
@@ -141,18 +142,107 @@ function mapProfile(profile: any) {
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
+/**
+ * Idempotency keys of money moves whose outcome is not known yet, by API path.
+ * Kept in sessionStorage so a reload of the page after a lost answer still
+ * reuses the key. Old entries are dropped: after a while the same amount is
+ * more likely a new action than a retry.
+ */
+const PENDING_KEYS_STORAGE = "smartsave.pendingKeys";
+const PENDING_KEY_TTL_MS = 15 * 60 * 1000;
+
+type PendingKey = { amount: number; key: string };
+
+const pendingKeys = (() => {
+  let all: Record<string, PendingKey & { at: number }> = {};
+  let loaded = false;
+  const load = () => {
+    if (loaded) return;
+    loaded = true;
+    try {
+      const parsed = JSON.parse(window.sessionStorage.getItem(PENDING_KEYS_STORAGE) ?? "{}");
+      if (parsed && typeof parsed === "object") all = parsed;
+    } catch {
+      // No storage (blocked, private mode): keys live only as long as this page.
+    }
+  };
+  const save = () => {
+    try {
+      if (Object.keys(all).length === 0) window.sessionStorage.removeItem(PENDING_KEYS_STORAGE);
+      else window.sessionStorage.setItem(PENDING_KEYS_STORAGE, JSON.stringify(all));
+    } catch {
+      // Same as above.
+    }
+  };
+  return {
+    get(path: string): PendingKey | undefined {
+      load();
+      const entry = all[path];
+      if (!entry || typeof entry.key !== "string" || Date.now() - entry.at > PENDING_KEY_TTL_MS) return undefined;
+      return { amount: entry.amount, key: entry.key };
+    },
+    set(path: string, value: PendingKey) {
+      load();
+      all[path] = { ...value, at: Date.now() };
+      save();
+    },
+    delete(path: string) {
+      load();
+      delete all[path];
+      save();
+    },
+    clear() {
+      all = {};
+      loaded = true;
+      save();
+    },
+  };
+})();
+
 export const useSmartSaveStore = create<SmartSaveState>()((set, get) => {
-  /** Run an API action, refresh data on success, and remember the error on failure. */
+  /**
+   * Run an API action, refresh data on success, and remember the error on failure.
+   * Once the action itself succeeded this returns true even if the refresh fails,
+   * so the page never says "failed" for money that did move.
+   */
   async function run(action: () => Promise<unknown>): Promise<boolean> {
     set({ lastError: null });
     try {
       await action();
-      await get().fetchData();
-      return true;
     } catch (err) {
       set({ lastError: messageOf(err) });
       return false;
     }
+    await get()
+      .fetchData()
+      .catch(() => setTimeout(() => get().fetchData().catch(() => undefined), 2000));
+    return true;
+  }
+
+  /**
+   * Money moves send an Idempotency-Key. After a failure whose outcome is not
+   * known (no answer, timeout, server error) the same action with the same
+   * amount reuses its key, so a retry cannot move the money twice. A success
+   * or a clear refusal (4xx) starts a new key next time.
+   */
+  function withKey<T>(path: string, amount: number, call: (key: string) => Promise<T>): Promise<T> {
+    const pending = pendingKeys.get(path);
+    const key = pending && pending.amount === amount ? pending.key : newIdempotencyKey();
+    pendingKeys.set(path, { amount, key });
+    return call(key).then(
+      (result) => {
+        pendingKeys.delete(path);
+        return result;
+      },
+      (err) => {
+        if (err instanceof ApiError && err.status >= 400 && err.status < 500) pendingKeys.delete(path);
+        throw err;
+      }
+    );
+  }
+
+  function moveMoney(path: string, json: { amount: number; description?: string }) {
+    return run(() => withKey(path, json.amount, (key) => api(path, { method: "POST", json, idempotencyKey: key })));
   }
 
   return {
@@ -189,24 +279,25 @@ export const useSmartSaveStore = create<SmartSaveState>()((set, get) => {
       });
     },
 
-    depositToMain: (amount, description = "Added money") =>
-      run(() => api("/wallet/deposit", { method: "POST", json: { amount, description } })),
+    depositToMain: (amount, description = "Added money") => moveMoney("/wallet/deposit", { amount, description }),
 
-    withdrawFromMain: (amount, description = "Sent money") =>
-      run(() => api("/wallet/withdraw", { method: "POST", json: { amount, description } })),
+    withdrawFromMain: (amount, description = "Sent money") => moveMoney("/wallet/withdraw", { amount, description }),
 
-    depositToNormalSavings: (amount) => run(() => api("/savings/deposit", { method: "POST", json: { amount } })),
+    depositToNormalSavings: (amount) => moveMoney("/savings/deposit", { amount }),
 
-    withdrawFromNormalSavings: (amount) => run(() => api("/savings/withdraw", { method: "POST", json: { amount } })),
+    withdrawFromNormalSavings: (amount) => moveMoney("/savings/withdraw", { amount }),
 
-    depositToStrictSavings: (amount) => run(() => api("/strict-savings/deposit", { method: "POST", json: { amount } })),
+    depositToStrictSavings: (amount) => moveMoney("/strict-savings/deposit", { amount }),
 
     initiateStrictSavingsWithdrawal: async (amount) => {
       let started: StrictWithdrawalStart | null = null;
       const ok = await run(async () => {
-        const data = await api<{ requestId: string; expiresAt: string } & StrictWithdrawalStart>(
-          "/strict-savings/withdraw",
-          { method: "POST", json: { amount } }
+        const data = await withKey("/strict-savings/withdraw", amount, (key) =>
+          api<{ requestId: string; expiresAt: string } & StrictWithdrawalStart>("/strict-savings/withdraw", {
+            method: "POST",
+            json: { amount },
+            idempotencyKey: key,
+          })
         );
         started = { status: data.status, message: data.message };
         if (data.status === "PENDING_VERIFICATION") {
@@ -288,7 +379,10 @@ export const useSmartSaveStore = create<SmartSaveState>()((set, get) => {
       await get().updateSettings({ theme });
     },
 
-    resetAllData: () => set({ status: "idle", lastError: null, ...empty }),
+    resetAllData: () => {
+      pendingKeys.clear();
+      set({ status: "idle", lastError: null, ...empty });
+    },
 
     resetDemo: async () => {
       const ok = await run(() => api("/demo/reset", { method: "POST" }));
