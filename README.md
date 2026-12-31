@@ -78,10 +78,12 @@ Money safety:
   (the smoke test sends 30 at the same time)
 - A strict withdrawal is approved by the server only. The browser cannot approve its own request
 - Uploading twice, or a retry after a timeout, cannot pay out twice (idempotency key)
-- Add money, send money, savings in and out, and locking in strict savings accept an
-  `Idempotency-Key` header. The web app sends one with each of these. If the answer is lost
-  and you press the button again, the same key goes out and the money moves only once. The same
-  key with a different amount gets 409. Calls without the header work as before
+- Add money, send money, savings in and out, locking in strict savings, and starting a strict
+  withdrawal accept an `Idempotency-Key` header. The web app sends one with each of these. If the
+  answer is lost and you press the button again, the same key goes out and the money moves only
+  once (a repeated strict withdrawal start returns the same request, or its result). The web app
+  keeps the key for 15 minutes in the tab's sessionStorage, so this also holds after a reload. The
+  same key with a different amount gets 409. Calls without the header work as before
 - Each transfer has a deadline; the wallet service never commits after it. If a payout gets no
   answer, the API waits for the deadline and then looks it up, so a withdrawal is never shown as
   blocked or pending when the money did move
