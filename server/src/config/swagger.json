@@ -483,7 +483,7 @@
     },
     "/api/v1/strict-savings/withdraw": {
       "post": {
-        "summary": "Start a strict withdrawal. While the lock runs, returns PENDING_VERIFICATION and a requestId (upload a document next). After the lock end date, pays out at once and returns APPROVED.",
+        "summary": "Start a strict withdrawal. While the lock runs, returns PENDING_VERIFICATION and a requestId (upload a document next). After the lock end date, pays out at once and returns APPROVED. With an Idempotency-Key, a repeat returns the same request (or its decision) and never starts a second withdrawal or payout.",
         "tags": [
           "Strict savings"
         ],
@@ -498,7 +498,10 @@
             "description": "Not signed in"
           },
           "409": {
-            "description": "Not enough money in strict savings, or open withdrawals plus this amount would be more than the strict balance (code OPEN_WITHDRAWALS_EXCEED_BALANCE)"
+            "description": "Not enough money in strict savings, or open withdrawals plus this amount would be more than the strict balance (code OPEN_WITHDRAWALS_EXCEED_BALANCE); the Idempotency-Key was used for another amount (code IDEMPOTENCY_KEY_REUSED); or the request for this key was cancelled or expired (start a new one with a new key)"
+          },
+          "503": {
+            "description": "A service did not answer, or a lock-ended payout for this key is still being processed. Safe to retry with the same key."
           }
         },
         "requestBody": {
@@ -524,7 +527,12 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     },
     "/api/v1/strict-savings/upload": {

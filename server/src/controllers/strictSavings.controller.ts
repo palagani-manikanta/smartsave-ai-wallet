@@ -31,7 +31,8 @@ export class StrictSavingsController {
 
   public static async withdraw(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const result = await StrictSavingsService.initiateWithdrawal(req.userId!, req.body.amount);
+      const { replayed, ...result } = await StrictSavingsService.initiateWithdrawal(req.userId!, req.body.amount, idempotencyKeyOf(req));
+      if (replayed) res.setHeader(REPLAYED_HEADER, "true");
       res.status(200).json({ status: "success", data: result });
     } catch (error) {
       next(error);

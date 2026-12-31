@@ -269,6 +269,65 @@ describe("Idempotency-Key on simple money moves", () => {
   });
 });
 
+describe("Idempotency-Key on starting a strict withdrawal", () => {
+  const start = (key: string, amount = 100) =>
+    request(app).post("/api/v1/strict-savings/withdraw").set(auth).set("Idempotency-Key", key).send({ amount });
+
+  it("the same key opens one request and the repeat returns it", async () => {
+    const first = await start("open-key-1");
+    expect(first.status).toBe(200);
+    expect(first.body.data.status).toBe("PENDING_VERIFICATION");
+    const again = await start("open-key-1");
+    expect(again.status).toBe(200);
+    expect(again.headers["idempotent-replayed"]).toBe("true");
+    expect(again.body.data).toMatchObject({ status: "PENDING_VERIFICATION", requestId: first.body.data.requestId });
+    expect(await prisma.verificationRequest.count({ where: { userId: DEMO } })).toBe(1);
+  });
+
+  it("the same key in parallel opens one request", async () => {
+    const results = await Promise.all([start("open-key-2"), start("open-key-2"), start("open-key-2")]);
+    for (const r of results) expect(r.status).toBe(200);
+    expect(new Set(results.map((r) => r.body.data.requestId)).size).toBe(1);
+    expect(await prisma.verificationRequest.count({ where: { userId: DEMO } })).toBe(1);
+  });
+
+  it("a repeat after the bill was approved returns the decision, not a new request", async () => {
+    const first = await start("open-key-3");
+    expect((await upload(first.body.data.requestId)).body.data.decision).toBe("APPROVED");
+    const again = await start("open-key-3");
+    expect(again.status).toBe(200);
+    expect(again.body.data).toMatchObject({ status: "APPROVED", requestId: first.body.data.requestId });
+    expect(await prisma.verificationRequest.count({ where: { userId: DEMO } })).toBe(1);
+  });
+
+  it("the same key with another amount is refused with 409", async () => {
+    await start("open-key-4", 100);
+    const res = await start("open-key-4", 120);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("IDEMPOTENCY_KEY_REUSED");
+  });
+
+  it("a key for a cancelled request is refused, so the client starts a new one", async () => {
+    const first = await start("open-key-5");
+    await request(app).post("/api/v1/strict-savings/decide").set(auth).send({ requestId: first.body.data.requestId, status: "REJECTED" });
+    const res = await start("open-key-5");
+    expect(res.status).toBe(409);
+    expect(await prisma.verificationRequest.count({ where: { userId: DEMO } })).toBe(1);
+  });
+
+  it("stores the key on the request", async () => {
+    await start("open-key-6");
+    const owner = await prisma.verificationRequest.findFirstOrThrow({ where: { userId: DEMO } });
+    expect(owner.idempotencyKey).toBe("open-key-6");
+  });
+
+  it("a malformed key is refused", async () => {
+    const res = await start("bad key");
+    expect(res.status).toBe(400);
+    expect(await prisma.verificationRequest.count({ where: { userId: DEMO } })).toBe(0);
+  });
+});
+
 describe("strict savings withdrawal", () => {
   it("refuses to start a withdrawal larger than the strict balance", async () => {
     const res = await request(app).post("/api/v1/strict-savings/withdraw").set(auth).send({ amount: 501 });
@@ -728,6 +787,46 @@ describe("lock end date", () => {
 
     stub.handlers["/transfer"] = defaultHandlers()["/transfer"]!;
     const second = await request(app).post("/api/v1/strict-savings/withdraw").set(auth).send({ amount: 100 });
+    expect(second.body.data.status).toBe("APPROVED");
+    expect(new Set(transferCalls().map((c) => c.reference)).size).toBe(1);
+    expect(await prisma.verificationRequest.count({ where: { userId: DEMO } })).toBe(1);
+  });
+
+  it("with an Idempotency-Key, a repeated withdrawal after the lock ends pays out once", async () => {
+    await endLock();
+    const send = () =>
+      request(app).post("/api/v1/strict-savings/withdraw").set(auth).set("Idempotency-Key", "unlock-key-1").send({ amount: 100 });
+    const first = await send();
+    expect(first.status).toBe(200);
+    expect(first.body.data.status).toBe("APPROVED");
+    const again = await send();
+    expect(again.status).toBe(200);
+    expect(again.headers["idempotent-replayed"]).toBe("true");
+    expect(again.body.data).toMatchObject({ status: "APPROVED", requestId: first.body.data.requestId });
+    expect(transferCalls()).toHaveLength(1);
+    expect(await prisma.verificationRequest.count({ where: { userId: DEMO } })).toBe(1);
+  });
+
+  it("the same key sent in parallel after the lock ends pays out once", async () => {
+    await endLock();
+    const send = () =>
+      request(app).post("/api/v1/strict-savings/withdraw").set(auth).set("Idempotency-Key", "unlock-key-2").send({ amount: 100 });
+    const results = await Promise.all([send(), send(), send()]);
+    // One pays out. The others either replay it or say it is still being processed (503, safe to retry).
+    for (const r of results) expect([200, 503]).toContain(r.status);
+    expect(results.filter((r) => r.status === 200 && !r.headers["idempotent-replayed"])).toHaveLength(1);
+    expect(transferCalls()).toHaveLength(1);
+    expect(await prisma.verificationRequest.count({ where: { userId: DEMO } })).toBe(1);
+  });
+
+  it("a key whose payout failed is retried with the same reference", async () => {
+    await endLock();
+    stub.handlers["/transfer"] = () => ({ status: 503, body: { detail: "down" } });
+    const send = () =>
+      request(app).post("/api/v1/strict-savings/withdraw").set(auth).set("Idempotency-Key", "unlock-key-3").send({ amount: 100 });
+    expect((await send()).status).toBe(503);
+    stub.handlers["/transfer"] = defaultHandlers()["/transfer"]!;
+    const second = await send();
     expect(second.body.data.status).toBe("APPROVED");
     expect(new Set(transferCalls().map((c) => c.reference)).size).toBe(1);
     expect(await prisma.verificationRequest.count({ where: { userId: DEMO } })).toBe(1);

@@ -5,7 +5,7 @@ import { logger } from "@/config/logger";
 import { ConflictError, NotFoundError, ServiceUnavailableError } from "@/utils/errors";
 import { AiResult, OcrResult, TransferUncertainError, classifyExpense, readDocument, transfer } from "@/lib/services";
 import { sleep } from "@/lib/http";
-import { moveMoney } from "@/lib/idempotency";
+import { IDEMPOTENCY_HEADER, IDEMPOTENCY_KEY_REUSED, moveMoney } from "@/lib/idempotency";
 import { env } from "@/config/env";
 
 /** How long a withdrawal request waits for a document. */
@@ -36,6 +36,17 @@ export const DOCUMENT_ALREADY_USED = "DOCUMENT_ALREADY_USED";
 /** Error code sent when open withdrawal requests plus a new one would be more than the strict balance. */
 export const OPEN_WITHDRAWALS_EXCEED_BALANCE = "OPEN_WITHDRAWALS_EXCEED_BALANCE";
 
+/** Answer to "start a strict withdrawal". */
+export interface WithdrawalStart {
+  status: "PENDING_VERIFICATION" | "APPROVED" | "REJECTED";
+  requestId: string;
+  amount: number;
+  expiresAt: Date;
+  message: string;
+  /** True when this answers a repeated Idempotency-Key and nothing new was started. */
+  replayed: boolean;
+}
+
 /** Category stored on withdrawals made after the lock end date. */
 const LOCK_ENDED = "Lock ended";
 
@@ -60,8 +71,14 @@ export class StrictSavingsService {
    *   out straight away (still with an idempotency reference).
    * The withdrawal threshold is stored but does not skip the document check.
    */
-  public static async initiateWithdrawal(userId: string, amount: number) {
+  public static async initiateWithdrawal(userId: string, amount: number, key?: string): Promise<WithdrawalStart> {
     await StrictSavingsService.settlePaidRequests(userId);
+    // A repeat of a withdrawal that was already started is answered before the
+    // balance check: after a payout the balance is lower and the check would fail.
+    if (key) {
+      const existing = await StrictSavingsService.findByKey(userId, key);
+      if (existing) return StrictSavingsService.replayStart(userId, existing, amount);
+    }
     const strict = await StrictSavingsService.getStrictAccount(userId);
     if (Number(strict.balance) < amount) {
       throw new ConflictError(`Not enough money in strict savings. Available: ${fmt(Number(strict.balance))}`);
@@ -69,15 +86,23 @@ export class StrictSavingsService {
 
     const now = new Date();
     if (strict.endDate <= now) {
-      return StrictSavingsService.withdrawUnlocked(userId, amount, now);
+      return StrictSavingsService.withdrawUnlocked(userId, amount, now, key);
     }
 
+    let replayOf: Prisma.VerificationRequestGetPayload<object> | null = null;
     const request = await prisma.$transaction(async (tx) => {
       // Lock this user's strict savings row, so two withdrawals started at the
       // same time cannot both pass the check below.
       const [row] = await tx.$queryRaw<{ balance: Prisma.Decimal }[]>`
         SELECT balance FROM "StrictSavings" WHERE "userId" = ${userId} FOR UPDATE`;
       if (!row) throw new NotFoundError("Strict savings account not found");
+
+      // The same key sent twice at once: the second one waited for the lock
+      // above and now finds the request the first one made.
+      if (key) {
+        replayOf = await tx.verificationRequest.findUnique({ where: { userId_idempotencyKey: { userId, idempotencyKey: key } } });
+        if (replayOf) return replayOf;
+      }
 
       // Tidy up this user's requests that timed out.
       await tx.verificationRequest.updateMany({
@@ -104,9 +129,16 @@ export class StrictSavingsService {
       // No notification here: the app goes straight to the upload page, and
       // the result (approved or blocked) makes its own notification.
       return tx.verificationRequest.create({
-        data: { userId, amount, status: "PENDING_VERIFICATION", expiresAt: new Date(now.getTime() + REQUEST_TTL_MS) },
+        data: {
+          userId,
+          amount,
+          status: "PENDING_VERIFICATION",
+          expiresAt: new Date(now.getTime() + REQUEST_TTL_MS),
+          idempotencyKey: key ?? null,
+        },
       });
     });
+    if (replayOf) return StrictSavingsService.replayStart(userId, replayOf, amount);
 
     return {
       status: "PENDING_VERIFICATION" as const,
@@ -114,7 +146,68 @@ export class StrictSavingsService {
       amount,
       expiresAt: request.expiresAt,
       message: "Upload a bill or receipt to continue.",
+      replayed: false,
     };
+  }
+
+  private static findByKey(userId: string, key: string) {
+    return prisma.verificationRequest.findUnique({ where: { userId_idempotencyKey: { userId, idempotencyKey: key } } });
+  }
+
+  /**
+   * Answer a repeated "start withdrawal" with the request the first one made.
+   * - Open request: return it, so the app goes to the same upload page.
+   * - Decided request: return the decision. No new request, no second payout.
+   * - Lock-ended payout that did not finish: finish it with the same payout reference.
+   * - Cancelled or expired: 409, so the client makes a new key for a new withdrawal.
+   */
+  private static async replayStart(
+    userId: string,
+    existing: Prisma.VerificationRequestGetPayload<object>,
+    amount: number
+  ): Promise<WithdrawalStart> {
+    if (cents(Number(existing.amount)) !== cents(amount)) {
+      throw new ConflictError(
+        `This ${IDEMPOTENCY_HEADER} was already used for a withdrawal of ${fmt(Number(existing.amount))}. Send a new key for a new withdrawal.`,
+        IDEMPOTENCY_KEY_REUSED
+      );
+    }
+    const now = new Date();
+    const base = { requestId: existing.id, amount, expiresAt: existing.expiresAt, replayed: true };
+    const lockEnded = existing.category === LOCK_ENDED;
+
+    if (existing.status === "APPROVED") {
+      return {
+        ...base,
+        status: "APPROVED",
+        message: lockEnded
+          ? `${fmt(amount)} moved to your wallet. The lock has ended, so no document was needed.`
+          : `This withdrawal was already approved and ${fmt(amount)} moved to your wallet.`,
+      };
+    }
+    if (existing.status === "REJECTED") {
+      return { ...base, status: "REJECTED", message: existing.reasoning ?? "The withdrawal was refused." };
+    }
+
+    const open = existing.expiresAt > now;
+    if (lockEnded && (existing.status === "PENDING_VERIFICATION" || existing.status === "VERIFYING")) {
+      // The first attempt's payout failed (PENDING) or is still running (VERIFYING).
+      if ((await StrictSavingsService.claim(existing.id, userId, now, { status: "VERIFYING" })) === 1) {
+        return StrictSavingsService.payUnlocked(userId, existing.id, amount);
+      }
+      if (existing.status === "VERIFYING" || open) {
+        throw new ServiceUnavailableError(
+          "This withdrawal is still being processed. It is safe to try again: it will not be paid twice."
+        );
+      }
+    } else if (existing.status === "VERIFYING" || (open && existing.status === "PENDING_VERIFICATION")) {
+      // Still open, or a bill for it is being checked right now.
+      return { ...base, status: "PENDING_VERIFICATION", message: "Upload a bill or receipt to continue." };
+    }
+
+    throw new ConflictError(
+      `This withdrawal is ${existing.status === "CANCELLED" ? "cancelled" : "no longer open"}. Please start a new one.`
+    );
   }
 
   /**
@@ -377,34 +470,51 @@ export class StrictSavingsService {
    * attempt for the same amount failed half way, reuse that request so the
    * payout keeps the same idempotency reference and cannot happen twice.
    */
-  private static async withdrawUnlocked(userId: string, amount: number, now: Date) {
+  private static async withdrawUnlocked(userId: string, amount: number, now: Date, key?: string): Promise<WithdrawalStart> {
+    let requestId: string | null = null;
+    // Without a key, reuse an earlier failed attempt for the same amount. With
+    // a key, the key itself links the attempts (see replayStart).
+    if (!key) {
+      const previous = await prisma.verificationRequest.findFirst({
+        where: { userId, status: "PENDING_VERIFICATION", category: LOCK_ENDED, amount, idempotencyKey: null, expiresAt: { gt: now } },
+        orderBy: { createdAt: "asc" },
+      });
+      if (previous && (await StrictSavingsService.claim(previous.id, userId, now, { status: "VERIFYING" })) === 1) {
+        requestId = previous.id;
+      }
+    }
+    if (!requestId) {
+      try {
+        const created = await prisma.verificationRequest.create({
+          data: {
+            userId,
+            amount,
+            status: "VERIFYING",
+            category: LOCK_ENDED,
+            expiresAt: new Date(now.getTime() + REQUEST_TTL_MS),
+            idempotencyKey: key ?? null,
+          },
+        });
+        requestId = created.id;
+      } catch (err) {
+        // The same key sent twice at once: the other call made the request first.
+        if (key && err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+          const existing = await StrictSavingsService.findByKey(userId, key);
+          if (existing) return StrictSavingsService.replayStart(userId, existing, amount);
+        }
+        throw err;
+      }
+    }
+    return StrictSavingsService.payUnlocked(userId, requestId, amount);
+  }
+
+  /** Pay out a claimed (VERIFYING) lock-ended request. */
+  private static async payUnlocked(userId: string, requestId: string, amount: number): Promise<WithdrawalStart> {
     const decision: Decision = {
       category: LOCK_ENDED,
       confidence: 1,
       reason: "The lock end date has passed, so no document is needed.",
     };
-
-    const previous = await prisma.verificationRequest.findFirst({
-      where: { userId, status: "PENDING_VERIFICATION", category: LOCK_ENDED, amount, expiresAt: { gt: now } },
-      orderBy: { createdAt: "asc" },
-    });
-    let requestId: string | null = null;
-    if (previous && (await StrictSavingsService.claim(previous.id, userId, now, { status: "VERIFYING" })) === 1) {
-      requestId = previous.id;
-    }
-    if (!requestId) {
-      const created = await prisma.verificationRequest.create({
-        data: {
-          userId,
-          amount,
-          status: "VERIFYING",
-          category: LOCK_ENDED,
-          expiresAt: new Date(now.getTime() + REQUEST_TTL_MS),
-        },
-      });
-      requestId = created.id;
-    }
-
     const request = await StrictSavingsService.approve(userId, requestId, amount, decision, null);
     return {
       status: request.status as "APPROVED" | "REJECTED",
@@ -415,6 +525,7 @@ export class StrictSavingsService {
         request.status === "APPROVED"
           ? `${fmt(amount)} moved to your wallet. The lock has ended, so no document was needed.`
           : request.reasoning ?? "The withdrawal was refused.",
+      replayed: false,
     };
   }
 
