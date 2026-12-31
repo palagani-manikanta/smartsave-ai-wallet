@@ -250,6 +250,64 @@ await step("14-lost-answer-retry", async () => {
   if (Math.round((after - before) * 100) !== 1300) throw new Error(`wallet went from ${before} to ${after}, expected +13`);
 });
 
+const apiGet = async (p) =>
+  (await (await page.request.get(WEB + "/api/v1" + p, { headers: { Authorization: "Bearer demo" } })).json()).data;
+
+await step("15-lost-answer-reload", async () => {
+  // Same as above, but the page is reloaded before trying again. The key is kept
+  // in sessionStorage, so the retry still adds the money only once.
+  const balance = async () => Number((await apiGet("/users/profile")).profile.wallet.balance);
+  const before = await balance();
+  const keys = [];
+  page.on("request", (r) => r.url().endsWith("/api/v1/wallet/deposit") && keys.push(r.headers()["idempotency-key"]));
+  allowCutResponse = true;
+  await page.route("**/api/v1/wallet/deposit", async (route) => {
+    await route.fetch();
+    await route.abort("failed");
+  }, { times: 1 });
+  await page.goto(WEB + "/wallet");
+  await page.getByRole("button", { name: "Add money" }).click();
+  let dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Amount").fill("11");
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await dialog.getByText("Could not reach the server").waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: "Add money" }).click();
+  dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Amount").fill("11");
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await dialog.waitFor({ state: "detached" });
+  allowCutResponse = false;
+  const after = await balance();
+  if (keys.length !== 2 || !keys[0] || keys[0] !== keys[1]) throw new Error(`expected one key sent twice, got ${JSON.stringify(keys)}`);
+  if (Math.round((after - before) * 100) !== 1100) throw new Error(`wallet went from ${before} to ${after}, expected +11`);
+});
+
+await step("16-lost-answer-strict-withdrawal", async () => {
+  // Starting a strict withdrawal reaches the server but the answer is lost.
+  // Pressing Continue again must open the same request, not a second one.
+  const openBefore = (await apiGet("/users/profile")).openWithdrawals.length;
+  const keys = [];
+  page.on("request", (r) => r.url().endsWith("/api/v1/strict-savings/withdraw") && keys.push(r.headers()["idempotency-key"]));
+  allowCutResponse = true;
+  await page.route("**/api/v1/strict-savings/withdraw", async (route) => {
+    await route.fetch();
+    await route.abort("failed");
+  }, { times: 1 });
+  await page.goto(WEB + "/savings/strict/withdraw");
+  await page.locator("input").first().fill("7");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("alert").getByText("Could not reach the server").waitFor();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.waitForURL(/\/savings\/strict\/upload/);
+  allowCutResponse = false;
+  const open = (await apiGet("/users/profile")).openWithdrawals;
+  if (keys.length !== 2 || !keys[0] || keys[0] !== keys[1]) throw new Error(`expected one key sent twice, got ${JSON.stringify(keys)}`);
+  if (open.length !== openBefore + 1) throw new Error(`expected one new open withdrawal, got ${open.length - openBefore}`);
+  await page.getByRole("button", { name: "Cancel withdrawal" }).click();
+  await page.waitForURL(/\/savings\/strict$/);
+});
+
 await browser.close();
 if (errors.length) {
   console.error("Browser errors:\n" + errors.join("\n"));
