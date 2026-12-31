@@ -717,6 +717,69 @@ Windows). So tonight looked for a money-path gap instead.
 3. Try OCR on real phone photos of bills.
 4. Test `start-dev.ps1` on Windows.
 
+## Night 15 (2027-01-01)
+
+Branch `claude/smartsave-2027-01-01-strict-start-key`, made from `claude/smartsave-2026-12-31-idempotency`
+(commit 22f2af9, CI green), because pull requests #7 and #8 are not merged yet.
+
+The open next steps still need things this run does not have (Clerk keys, real phone photos,
+Windows). So tonight closed the two gaps left open on night 14.
+
+### Done
+
+- **Starting a strict withdrawal could happen twice (money bug after the lock ends).** It took no
+  Idempotency-Key. After the lock end date this call pays out at once, so a lost answer and a second
+  press moved the money twice. Before the end date it opened a second request for the same amount.
+  Now `POST /strict-savings/withdraw` accepts the header:
+  - New column `VerificationRequest.idempotencyKey`, unique per user (migration
+    `20270101010000_withdrawal_idempotency_key`; NULLs do not clash, so old rows are fine).
+  - A repeat returns the same request: still open gives `PENDING_VERIFICATION` and the same
+    `requestId`; decided gives `APPROVED` or `REJECTED`; a lock-ended payout that failed is retried
+    with the same payout reference. A repeat is answered before the balance check (after a payout the
+    balance is lower). Cancelled or expired: 409, so the app makes a new key. Other amount: 409
+    `IDEMPOTENCY_KEY_REUSED`. Header `Idempotent-Replayed: true` on a repeat.
+  - The same key sent in parallel: before the end date the second call waits for the strict row lock
+    and finds the first request. After it, the unique index stops a second row and that call answers
+    503 "still being processed, safe to try again".
+- **Keys survive a reload.** Night 14 kept the key only in page memory. Now keys of moves whose
+  answer was lost are kept in sessionStorage for 15 minutes (per tab), and cleared on sign-out.
+  After 15 minutes the same amount counts as a new action.
+- Swagger and README updated.
+
+### Tested tonight
+
+- API tests 103 passed (10 new; 9 of them fail on the old code, checked; the tenth, a failed payout
+  retried, already passed through the old "reuse the failed request" path). Ran 4 times in a row, all
+  passed. Typecheck web and API, API build and `next build` (demo mode) pass.
+  Python: OCR 19, AI 23, wallet 16 passed.
+- All 5 services on this machine with PostgreSQL 16 (`start-dev.sh`, demo mode):
+  `scripts/smoke-test.sh` 20/20 (new check: the same key on strict start 3 times in parallel and once
+  later opens one request), run 3 times. `scripts/ui-smoke.mjs` all steps passed, including new
+  `15-lost-answer-reload` and `16-lost-answer-strict-withdrawal`. On the old web code both fail
+  (15: a new key after the reload; 16: no key sent).
+- With the real wallet service and the lock end date moved into the past in the database: the same
+  key sent 4 times (3 in parallel) moved $100 once (two parallel calls got 503, then 200 and a 200
+  replay). Without a key, two sends of $50 moved $100, which is the old behaviour the app no longer uses.
+- Note: the very first API test run on a fresh, empty database had 1 failure that did not come back
+  in 5 later runs. I did not find which test it was (the log was not kept). CI has been green.
+- Note: the smoke tests run many times hit the API rate limit (429). For testing I set
+  `RATE_LIMIT_PER_15_MIN=100000` in my local `.env` (not committed).
+
+### Still broken or not done
+
+- Same as night 14: real Clerk sign-in on the web side and Gemini not tried (no keys); OCR only
+  tested on generated photos; `start-dev.ps1` not run on Windows.
+- Uploading a bill takes no key; it has its own protection (one claim per request, one payout per
+  request, one bill per withdrawal).
+- Docker images not built here (sandbox network problem, same as before); CI runs Compose.
+
+### Next steps (in order)
+
+1. Check CI on tonight's pull request. Merge #7, #8 and this one in order (each builds on the last).
+2. Real Clerk sign-in with test keys (set `CLERK_AUTHORIZED_PARTIES` too).
+3. Try OCR on real phone photos of bills.
+4. Test `start-dev.ps1` on Windows.
+
 ## Env variables to set for real keys
 
 In `.env` at the repo root (see `.env.example`):
